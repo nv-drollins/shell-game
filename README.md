@@ -168,6 +168,7 @@ are visual-only unless you set `NEMOCLAW_REEF_HERMES_COMMAND`.
 
 Running a physical booth? See [docs/booth-runbook.md](docs/booth-runbook.md).
 
+Presenting? Follow [docs/demo-script.md](docs/demo-script.md).
 Two DGX Sparks? See [docs/cluster.md](docs/cluster.md): each agent can run on its own model on either node, with live per-Spark telemetry.
 
 ## Repository shape
