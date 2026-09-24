@@ -26,7 +26,9 @@ export default function ClusterPanel({ cluster, telemetry, onSelectAgent }: Prop
       .map(([name]) => name);
 
   return (
-    <div className="pointer-events-auto flex gap-2.5 max-lg:hidden">
+    <div
+      className={`pointer-events-auto flex gap-2.5 max-lg:hidden ${cluster.nodes.length > 2 ? "max-w-[510px] flex-wrap justify-end" : ""}`}
+    >
       {cluster.nodes.map((node) => {
         const stats = telemetry?.nodes?.[node.name];
         const color = node.color || "#76b900";

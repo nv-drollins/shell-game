@@ -362,6 +362,8 @@ async def delete_lobster(name: str) -> dict[str, object]:
     store = reef.get_store() if reef else None
     if store:
         await store.delete_visitor_agent(name)
+    from nemoclaw_reef.cluster import roster as _roster
+    _roster.forget_agent(name)
 
     logger.info("Removed lobster %r", name)
     return {"status": "ok", "removed": name}

@@ -234,7 +234,11 @@ export default function App() {
     getAgent,
     workflowPhase,
   } = useReefState(reefState);
-  const { cluster, telemetry, assign: assignModel } = useCluster();
+  const { cluster, telemetry, assign: assignModel, refresh: refreshCluster } = useCluster();
+  const agentNamesKey = reefState.agents.map((a) => a.name).sort().join("|");
+  useEffect(() => {
+    void refreshCluster();
+  }, [agentNamesKey, refreshCluster]);
   // Roster assignments are authoritative for model pins (reef_state may lag).
   const agentsWithModels = cluster.enabled
     ? reefState.agents.map((a) => ({ ...a, model_id: cluster.assignments[a.name] ?? null }))

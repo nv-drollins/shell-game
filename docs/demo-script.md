@@ -89,8 +89,11 @@ Swap it back to Qwen-Coder afterwards.
 
 (Needs booth internet. Each run picks a fresh URL, so it stays repeatable.)
 
+### Beat 4½: Two teams, two sandboxes, zero crosstalk (~2 min)
+Three teams run at once and can't see each other's files or reach each other's network. Full script, prompts and pre-show check: [agents-and-sandboxes.md §3](agents-and-sandboxes.md#3-demo-beat-two-teams-two-sandboxes-zero-crosstalk-2-min).
+
 ### Beat 5: Let the visitor drive (open-ended)
-- **Build a Claw**: the visitor designs a lobster (name, archetype, skills,
+- **Build a Claw** (settings explained in [agents-and-sandboxes.md](agents-and-sandboxes.md)): the visitor designs a lobster (name, archetype, skills,
   mission, hat) and it spawns into the reef. Then pick its model in the
   detail card.
 - **Squads** (sandbox dock) deploy a preset team plus its policies in one

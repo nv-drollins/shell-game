@@ -40,6 +40,11 @@ logger = logging.getLogger(__name__)
 _SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
 _SAFE_SANDBOX = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _LOOPBACK = {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
+# Archetype role -> starter agent whose model pin a visitor clone inherits.
+_ROLE_STARTER = {
+    "researcher": "Clawdia", "analyst": "Shelldon", "critic": "Coraline",
+    "planner": "Reefus", "writer": "Pearl", "coder": "Snips", "lead": "Captain Claw",
+}
 
 
 @dataclass(frozen=True)
@@ -151,10 +156,22 @@ class ClusterRoster:
         return client
 
     def bind_agent(self, agent: Any, default_client: LLMClient) -> None:
-        """Point an Agent's in-reef LLM at its assigned model (or the default)."""
+        """Point an Agent's in-reef LLM at its assigned model (or the default).
+
+        Visitor-built agents have no explicit pin; they inherit the model of
+        the starter agent whose archetype (role) they cloned, so a new "coder"
+        lands on the coder model instead of silently using the default.
+        """
+        if self.enabled and agent.name not in self.assignments:
+            role_default = settings.agent_models.get(_ROLE_STARTER.get(getattr(agent, "role", ""), ""))
+            if role_default in self.entries:
+                self.assignments[agent.name] = role_default
         entry = self.entry_for_agent(agent.name)
         agent.llm = self.client_for(entry) if entry else default_client
         agent.model_id = entry.id if entry else None
+
+    def forget_agent(self, name: str) -> None:
+        self.assignments.pop(name, None)
 
     def assign(self, agent: Any, entry_id: str | None, default_client: LLMClient) -> RosterEntry | None:
         if entry_id:

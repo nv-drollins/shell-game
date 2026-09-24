@@ -43,6 +43,12 @@ from nemoclaw_reef.integrations.nemoclaw_cli import get_policy_presets
 logger = logging.getLogger(__name__)
 
 
+def _looks_like_empty_turn(result: dict[str, Any]) -> bool:
+    """True when OpenClaw ended the turn without a deliverable answer."""
+    text = str(result.get("output") or result.get("partial_output") or "")
+    return "couldn't generate a response" in text or text.strip() in ("", "NO_REPLY")
+
+
 def short_sandbox_name(sandbox_name: str | None) -> str:
     """Human-friendly label for a NemoClaw sandbox name."""
 
@@ -1034,6 +1040,37 @@ class SandboxManager:
             session_id=f"{run_id}-{agent.claw_id}",
             on_chunk=emit_console,
         )
+        # Local models occasionally end a tool loop with a narration-only
+        # turn ("Let me create the file...") and OpenClaw reports "Agent
+        # couldn't generate a response". Nudge once in the SAME session so the
+        # agent keeps its context and finishes the work.
+        if _looks_like_empty_turn(result):
+            await self._broadcast_progress(
+                run_id=run_id,
+                sandbox_name=sandbox_name,
+                agent=agent.name,
+                phase="retry",
+                message=f"{agent.name} stalled mid-task; nudging once to finish.",
+            )
+            retry = await run_openclaw(
+                "Continue and finish your part of the task now: run any remaining "
+                "commands, then reply with the final result.",
+                claw_id=agent.claw_id,
+                sandbox_name=sandbox_name,
+                working_dir=f"{DEFAULT_RUNS_WORKDIR}/{run_id}/{agent.claw_id}",
+                timeout_seconds=settings.openclaw_turn_timeout_seconds,
+                require_sandbox=True,
+                display_name=agent.name,
+                role_label=agent.role,
+                personality=getattr(agent, "personality", None),
+                tools=list(agent.tools),
+                speech_language=self._reef_state.speech_language,
+                prior_turns=None,
+                session_id=f"{run_id}-{agent.claw_id}",
+                on_chunk=emit_console,
+            )
+            if not _looks_like_empty_turn(retry):
+                result = retry
         return agent, result
 
     async def _record_agent_result(
