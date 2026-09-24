@@ -1,4 +1,4 @@
-"""The offline managed-image catalog is threaded into `nemoclaw onboard`."""
+"""Offline image catalog is a fallback used only when GHCR is unreachable."""
 
 from __future__ import annotations
 
@@ -15,10 +15,17 @@ def test_no_catalog_env_means_online_behaviour(monkeypatch) -> None:
     assert nemoclaw_cli._offline_catalog_args() == []
 
 
-def test_catalog_env_adds_temp_managed_runtime_catalog(monkeypatch, tmp_path) -> None:
-    cat = tmp_path / "catalog.json"
-    cat.write_text("{}")
+def test_catalog_ignored_when_ghcr_reachable(monkeypatch, tmp_path) -> None:
+    cat = tmp_path / "catalog.json"; cat.write_text("{}")
     monkeypatch.setenv("NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG", str(cat))
+    monkeypatch.setattr(nemoclaw_cli, "_ghcr_reachable", lambda timeout=4.0: True)
+    assert nemoclaw_cli._offline_catalog_args() == []
+
+
+def test_catalog_used_when_ghcr_unreachable(monkeypatch, tmp_path) -> None:
+    cat = tmp_path / "catalog.json"; cat.write_text("{}")
+    monkeypatch.setenv("NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG", str(cat))
+    monkeypatch.setattr(nemoclaw_cli, "_ghcr_reachable", lambda timeout=4.0: False)
     assert nemoclaw_cli._offline_catalog_args() == ["--temp-managed-runtime-catalog", str(cat)]
 
 

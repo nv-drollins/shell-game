@@ -2,7 +2,9 @@
 
 Everything the two Sparks need goes on one USB drive: model weights, Docker
 images, NemoClaw/OpenShell, Node, and every Python and JS dependency. At the
-venue there's **no internet and no downloads**.
+venue there are **no large downloads**. Venue internet is still used when
+it's there (NemoClaw verifies the sandbox image against GHCR, and Beat 4
+reaches real websites), and everything also works with no internet at all.
 
 ## What's in the bundle (~83 GB)
 
@@ -72,16 +74,20 @@ Options: `--check` (verify + preflight only), `--single` (one Spark),
 `--yes` with `REEF_WORKER_HOST=…` (unattended). Use `REEF_SKIP_VERIFY=1` to
 skip the checksum pass on a re-run.
 
-## 3. What works offline
+## 3. With slow venue internet vs. none at all
 
-Everything **except Beat 4** of the demo script (deny → approve a web
-request), which by definition needs a site to reach. With no internet the
-approved retry still fails, just for a different reason. Skip Beat 4, or
-use the **isolation demo** (Beat 4½), which is entirely local. Web research
-by Clawdia and Coraline in *Ask the team* falls back to the models' own
-knowledge.
+| | Venue internet (even slow) | No internet |
+|---|---|---|
+| Models, images, tools, dependencies | from the bundle | from the bundle |
+| Sandbox image check | NemoClaw verifies against GHCR as normal (small metadata request) | uses the catalog captured at build time |
+| Demo Beat 4 (deny → approve → retry) | **works** (the approved request reaches the real site) | the retry can't reach the site; use Beat 4½ (isolation) instead |
+| Web research in *Ask the team* | works | falls back to the models' own knowledge |
 
-## Measured (both Sparks with internet blocked at the firewall, host + containers)
+Nothing in the bundle blocks or disables internet access. The model servers
+run with `HF_HUB_OFFLINE=1` in both online and offline installs, so they never
+try to re-download weights over a slow link.
+
+## Measured (worst case: both Sparks with internet blocked at the firewall)
 
 | Phase | Time |
 |---|---|
@@ -96,8 +102,10 @@ re-run with everything already in place took under 5 min.
 
 ## How offline sandboxes work
 
-NemoClaw normally resolves its sandbox image from GHCR on every onboard. The
-bundle captures that exact resolution (a signed-digest catalog) at build time.
+NemoClaw normally resolves its sandbox image from GHCR on every onboard, and
+that is still what happens whenever GHCR is reachable. The bundle also
+captures that exact resolution (a signed-digest catalog) at build time as a
+fallback for when it isn't.
 Reef passes it to `nemoclaw onboard --temp-managed-runtime-catalog`, set via
 `NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG` in `backend/.env`. The sandbox image
 with that digest is pre-loaded from the bundle. Nothing is fetched and

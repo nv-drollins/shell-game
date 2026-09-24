@@ -282,8 +282,9 @@ if [ -n "$OFFLINE" ]; then
     zstd -dc "$OFFLINE/frontend-node_modules.tar.zst" | tar -C "$ROOT/frontend" -xf - || die "frontend deps from bundle failed"
     ok "frontend dependencies from bundle"
   fi
-  # Sandbox creation must use the pre-captured image catalog (no GHCR) and
-  # the sandbox image it pins must be in Docker (idempotent; cheap if present).
+  # Pre-load the pinned sandbox image and provide the captured image catalog.
+  # With internet, NemoClaw still verifies against GHCR as usual; the
+  # catalog is only a fallback when GHCR is unreachable.
   export NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG="$HOME/.claw-and-order/managed-image-catalog.json"
   bash "$ROOT/scripts/offline/restore-host-tools.sh" "$OFFLINE" --image-only 2>&1 | sed -u 's/^/  /'
   [ "${PIPESTATUS[0]}" = 0 ] || die "loading the sandbox image from the bundle failed"

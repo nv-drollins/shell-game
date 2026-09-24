@@ -114,17 +114,32 @@ async def get_nemoclaw_status(timeout_seconds: int = 12) -> dict[str, Any]:
     return data
 
 
-def _offline_catalog_args() -> list[str]:
-    """Offline installs: use a pre-captured managed-image catalog instead of GHCR.
+def _ghcr_reachable(timeout: float = 4.0) -> bool:
+    """True when the GitHub container registry answers (any HTTP status)."""
+    try:
+        httpx.get("https://ghcr.io/v2/", timeout=timeout)
+        return True
+    except Exception:  # noqa: BLE001 - any failure means "treat as offline"
+        return False
 
-    Set NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG to a catalog JSON captured online
-    (scripts/offline/make-bundle.sh). The sandbox image it references must
-    already be loaded into Docker. Empty/unset = normal online behaviour.
+
+def _offline_catalog_args() -> list[str]:
+    """Offline FALLBACK for sandbox creation.
+
+    Normally NemoClaw resolves and verifies its sandbox image against GHCR.
+    Installs from an offline bundle also record a pre-captured catalog in
+    NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG. It is used ONLY when GHCR is not
+    reachable (no/blocked internet); with internet, the normal online path
+    runs unchanged. The pinned image is pre-loaded from the bundle either way.
     """
     path = os.environ.get("NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG", "").strip()
-    if path and os.path.isfile(path):
-        return ["--temp-managed-runtime-catalog", path]
-    return []
+    if not path or not os.path.isfile(path):
+        return []
+    if _ghcr_reachable():
+        logger.info("GHCR reachable: onboarding sandbox via the normal online image catalog")
+        return []
+    logger.warning("GHCR unreachable: onboarding sandbox from the offline image catalog %s", path)
+    return ["--temp-managed-runtime-catalog", path]
 
 
 async def create_nemoclaw_sandbox(
