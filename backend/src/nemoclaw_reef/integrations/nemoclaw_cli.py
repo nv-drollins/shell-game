@@ -114,6 +114,19 @@ async def get_nemoclaw_status(timeout_seconds: int = 12) -> dict[str, Any]:
     return data
 
 
+def _offline_catalog_args() -> list[str]:
+    """Offline installs: use a pre-captured managed-image catalog instead of GHCR.
+
+    Set NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG to a catalog JSON captured online
+    (scripts/offline/make-bundle.sh). The sandbox image it references must
+    already be loaded into Docker. Empty/unset = normal online behaviour.
+    """
+    path = os.environ.get("NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG", "").strip()
+    if path and os.path.isfile(path):
+        return ["--temp-managed-runtime-catalog", path]
+    return []
+
+
 async def create_nemoclaw_sandbox(
     sandbox_name: str,
     *,
@@ -171,6 +184,7 @@ async def create_nemoclaw_sandbox(
         sandbox_name,
         "--no-gpu",
         "--no-sandbox-gpu",
+        *_offline_catalog_args(),
         timeout_seconds=timeout_seconds,
         env=env,
     )

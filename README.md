@@ -43,6 +43,7 @@ You can reassign any agent's model live from the UI.
 |---|---|
 | **[docs/demo-script.md](docs/demo-script.md)** | **The booth demo:** a 7–8 min beat-by-beat script with talk track, measured timings, "Ask the team" question bank, sandbox team tasks, tips, reset between visitors, FAQ, troubleshooting |
 | **[docs/agents-and-sandboxes.md](docs/agents-and-sandboxes.md)** | Visitors building their own agent (every builder setting explained, limits), how sandboxes work and differ, the **"two teams, zero crosstalk" isolation demo**, adding another Spark |
+| **[docs/offline-bundle.md](docs/offline-bundle.md)** | **Taking it to a show with no internet:** build a USB bundle (models, images, tools) at home, install from it on site |
 | [docs/cluster.md](docs/cluster.md) | How per-agent cross-node model routing works under the hood |
 | [docs/booth-runbook.md](docs/booth-runbook.md) | Upstream venue checklist (daily start, between visitors) |
 
@@ -128,6 +129,25 @@ Flags: `--check` (preflight only) · `--single` (one Spark, Qwen3.6 only) ·
 > Reef's per-task agent setup then fails. The installer installs the pinned
 > version.
 
+## Offline install (USB bundle, no internet at the venue)
+
+Build once at home on a working install, then install at the show from the
+drive. No downloads on site.
+
+```bash
+# at home (online), after ./install.sh has succeeded:
+scripts/offline/make-bundle.sh /media/$USER/<USB>/claw-and-order-offline   # ~83 GB
+
+# at the show (no internet), on the head Spark:
+cd /media/$USER/<USB>/claw-and-order-offline && ./install-offline.sh
+```
+
+The bundle holds all four models, the vLLM and NemoClaw sandbox images,
+Node/NemoClaw/OpenShell, and every Python/JS dependency, plus checksums.
+The worker gets its share over the cluster LAN, so one drive is enough.
+Details, drive requirements, and what does and doesn't work offline:
+**[docs/offline-bundle.md](docs/offline-bundle.md)**.
+
 ## Everyday operation
 
 ```bash
@@ -174,9 +194,10 @@ More in [docs/demo-script.md](docs/demo-script.md#if-something-looks-wrong).
 ## Repository layout
 
 ```text
-install.sh               one-command cluster deploy (this README)
+install.sh               one-command cluster deploy (this README; --offline DIR for bundles)
 reef                     day-to-day: up | down | status | check | setup
 scripts/cluster/         models.sh (vLLM model servers), isolation_demo.py
+scripts/offline/         make-bundle.sh, install-offline.sh (USB bundle for no-internet venues)
 docs/                    demo-script, agents-and-sandboxes, cluster, booth-runbook
 backend/src/nemoclaw_reef/
   cluster.py             model roster, per-agent routing, sandbox wiring, telemetry

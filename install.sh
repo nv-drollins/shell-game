@@ -7,6 +7,8 @@
 #      ./install.sh                 # interactive: asks for the worker address
 #      ./install.sh --check         # preflight only, changes nothing
 #      ./install.sh --single        # one-Spark mode (no worker; smaller demo)
+#      ./install.sh --offline DIR   # install from an offline bundle (no internet)
+#                                   #   (normally invoked by DIR/install-offline.sh)
 #
 #  Non-interactive: set the answers in the environment, e.g.
 #      REEF_WORKER_HOST=10.0.0.12 REEF_WORKER_USER=nvidia HF_TOKEN=hf_xxx ./install.sh --yes
@@ -32,14 +34,17 @@ LOG="$ROOT/.install.log"
 NEMOCLAW_TAG="v0.0.124"                  # pinned: v0.0.129 (OpenClaw 2026.9.1) breaks Reef agent setup
 VLLM_IMAGE="${REEF_VLLM_IMAGE:-vllm/vllm-openai:v0.30.0}"
 
-MODE=cluster; ASSUME_YES=0; CHECK_ONLY=0; SKIP_E2E=0
-for arg in "$@"; do
+MODE=cluster; ASSUME_YES=0; CHECK_ONLY=0; SKIP_E2E=0; OFFLINE=""
+args=("$@"); i=0
+while [ $i -lt ${#args[@]} ]; do
+  arg="${args[$i]}"; i=$((i+1))
   case "$arg" in
+    --offline) OFFLINE="${args[$i]:-}"; i=$((i+1)); [ -d "$OFFLINE" ] || { echo "--offline needs a bundle directory"; exit 64; }; OFFLINE="$(cd "$OFFLINE" && pwd)" ;;
     --single) MODE=single ;;
     --yes|-y) ASSUME_YES=1 ;;
     --check) CHECK_ONLY=1 ;;
     --skip-e2e) SKIP_E2E=1 ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $arg (see --help)"; exit 64 ;;
   esac
 done
@@ -82,7 +87,7 @@ if [ "$MODE" = cluster ]; then
   ask WORKER_USER "SSH user on the worker" "$WORKER_USER"
 fi
 ask HF_CACHE "Model cache directory (same path on both nodes, ~75 GB total)" "$HF_CACHE"
-if [ -z "${HF_TOKEN:-}" ]; then
+if [ -z "${HF_TOKEN:-}" ] && [ -z "$OFFLINE" ]; then
   ask HF_TOKEN "Hugging Face token (optional — Enter to skip; only speeds up downloads, never saved)" "" secret
 fi
 export HF_TOKEN="${HF_TOKEN:-}"
@@ -162,16 +167,24 @@ EOF
 [ "$CHECK_ONLY" = 1 ] && { echo; ok "--check only: nothing was changed (answers saved to .reef-cluster.conf)."; exit 0; }
 
 # --- 2. models ----------------------------------------------------------------------
-step "2/6  Models (first run downloads ~75 GB and takes 30–60 min)"
+if [ -n "$OFFLINE" ]; then
+  step "2/6  Models (from the offline bundle — no downloads)"
+  VLLM_IMAGE="$(cat "$OFFLINE/images/vllm.ref")"
+else
+  step "2/6  Models (first run downloads ~75 GB and takes 30–60 min)"
+fi
 export REEF_HF_CACHE="$HF_CACHE" REEF_VLLM_IMAGE="$VLLM_IMAGE"
 if [ "$MODE" = cluster ]; then
   # Worker first (bigger download), streamed so progress is visible.
   wsh "mkdir -p ~/.claw-and-order" || die "cannot write to worker home"
   scp -q "${SSH_OPTS[@]}" "$ROOT/scripts/cluster/models.sh" "$WORKER:.claw-and-order/models.sh" || die "scp to worker failed"
-  printf '%s\n' "${HF_TOKEN:-}" | wsh "read -r HF_TOKEN; export HF_TOKEN REEF_HF_CACHE='$HF_CACHE' REEF_VLLM_IMAGE='$VLLM_IMAGE'; bash ~/.claw-and-order/models.sh worker" \
+  # Offline: the worker's share of the bundle was already staged into
+  # ~/.claw-and-order/bundle on the worker by install-offline.sh.
+  W_OFF=""; [ -n "$OFFLINE" ] && W_OFF="REEF_OFFLINE_BUNDLE=\$HOME/.claw-and-order/bundle"
+  printf '%s\n' "${HF_TOKEN:-}" | wsh "read -r HF_TOKEN; export HF_TOKEN REEF_HF_CACHE='$HF_CACHE' REEF_VLLM_IMAGE='$VLLM_IMAGE' $W_OFF; bash ~/.claw-and-order/models.sh worker" \
     | sed -u 's/^/  [worker] /' ; [ "${PIPESTATUS[1]}" = 0 ] || die "worker models failed — see output above"
 fi
-bash "$ROOT/scripts/cluster/models.sh" head | sed -u 's/^/  [head] /'; [ "${PIPESTATUS[0]}" = 0 ] || die "head model failed — see output above"
+REEF_OFFLINE_BUNDLE="$OFFLINE" bash "$ROOT/scripts/cluster/models.sh" head | sed -u 's/^/  [head] /'; [ "${PIPESTATUS[0]}" = 0 ] || die "head model failed — see output above"
 
 # Cross-node reachability (the head's sandboxes call the worker's models directly).
 if [ "$MODE" = cluster ]; then
@@ -187,8 +200,14 @@ step "3/6  Host CLIs on the head node (user-space; nemoclaw pinned to $NEMOCLAW_
 export PATH="$HOME/.local/bin:$PATH"
 [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1
 have_nemoclaw_ver="$( (nemoclaw --version 2>/dev/null || true) | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-if [ "v${have_nemoclaw_ver}" = "$NEMOCLAW_TAG" ] && command -v openshell >/dev/null && command -v openclaw >/dev/null; then
-  ok "nemoclaw $have_nemoclaw_ver, $(openshell --version 2>/dev/null), openclaw present"
+if [ "v${have_nemoclaw_ver}" = "$NEMOCLAW_TAG" ] && command -v openshell >/dev/null; then
+  ok "nemoclaw $have_nemoclaw_ver, $(openshell --version 2>/dev/null)"
+elif [ -n "$OFFLINE" ]; then
+  bash "$ROOT/scripts/offline/restore-host-tools.sh" "$OFFLINE" 2>&1 | sed -u 's/^/  /'
+  [ "${PIPESTATUS[0]}" = 0 ] || die "restoring host tools from the bundle failed — see above"
+  [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1
+  export PATH="$HOME/.local/bin:$PATH"
+  ok "nemoclaw $(nemoclaw --version 2>/dev/null | grep -oE '[0-9.]+' | head -1), $(openshell --version 2>/dev/null) (from bundle)"
 else
   [ -n "$have_nemoclaw_ver" ] && warn "nemoclaw $have_nemoclaw_ver found — installing pinned $NEMOCLAW_TAG"
   # NemoClaw's installer ends with a first-run onboarding. Point it at the
@@ -242,6 +261,11 @@ NEMOCLAW_REEF_AGENT_MODELS=$PINS
 NEMOCLAW_REEF_CLUSTER_NODES=$NODES
 NEMOCLAW_REEF_SANDBOX_MAX_CONCURRENT_OPENCLAW_RUNS=2
 EOF
+if [ -n "$OFFLINE" ]; then
+  mkdir -p "$HOME/.claw-and-order"
+  cp "$OFFLINE/host/managed-image-catalog.json" "$HOME/.claw-and-order/managed-image-catalog.json"
+  echo "NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG=$HOME/.claw-and-order/managed-image-catalog.json" >>"$ENVF"
+fi
 python3 - "$ENVF" <<'PY' || die "generated backend/.env has invalid JSON"
 import json, sys
 for line in open(sys.argv[1]):
@@ -252,6 +276,18 @@ ok "wrote backend/.env ($MODE mode)"
 
 # --- 5. sandboxes + app -----------------------------------------------------------
 step "5/6  Sandboxes + backend + UI"
+if [ -n "$OFFLINE" ]; then
+  export PIP_NO_INDEX=1 PIP_FIND_LINKS="$OFFLINE/python-wheels"
+  if [ ! -d "$ROOT/frontend/node_modules" ]; then
+    zstd -dc "$OFFLINE/frontend-node_modules.tar.zst" | tar -C "$ROOT/frontend" -xf - || die "frontend deps from bundle failed"
+    ok "frontend dependencies from bundle"
+  fi
+  # Sandbox creation must use the pre-captured image catalog (no GHCR) and
+  # the sandbox image it pins must be in Docker (idempotent; cheap if present).
+  export NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG="$HOME/.claw-and-order/managed-image-catalog.json"
+  bash "$ROOT/scripts/offline/restore-host-tools.sh" "$OFFLINE" --image-only 2>&1 | sed -u 's/^/  /'
+  [ "${PIPESTATUS[0]}" = 0 ] || die "loading the sandbox image from the bundle failed"
+fi
 "$ROOT/reef" down >/dev/null 2>&1 || true
 "$ROOT/reef" up 2>&1 | tail -n 12 | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || die "'./reef up' failed — see $LOG and /tmp/nemoclaw-reef-backend.log"
 live="$(openshell sandbox list 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '$NF=="Ready"' | wc -l)"

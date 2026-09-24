@@ -20,12 +20,15 @@
 #   REEF_HF_CACHE       model cache dir          (default ~/.cache/huggingface)
 #   REEF_VLLM_IMAGE     vLLM image               (default vllm/vllm-openai:v0.30.0)
 #   REEF_READY_TIMEOUT  seconds per model to become ready (default 1800)
+#   REEF_OFFLINE_BUNDLE offline bundle dir: load the image + weights from it
+#                       instead of the internet (see scripts/offline/)
 set -uo pipefail
 
 ROLE="${1:-}"
 IMG="${REEF_VLLM_IMAGE:-vllm/vllm-openai:v0.30.0}"
 CACHE="${REEF_HF_CACHE:-$HOME/.cache/huggingface}"
 READY_TIMEOUT="${REEF_READY_TIMEOUT:-1800}"
+BUNDLE="${REEF_OFFLINE_BUNDLE:-}"
 
 say()  { printf '%s\n' "$*"; }
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -40,6 +43,15 @@ download() {  # repo min_gb
   size=$(du -sLBG "$dir" 2>/dev/null | awk '{print $1+0}')
   if [ "${size:-0}" -ge "$min_gb" ]; then
     say "   $repo already cached (${size} GB)"; return 0
+  fi
+  if [ -n "$BUNDLE" ]; then
+    local src="$BUNDLE/hf-cache/hub/models--${repo//\//--}"
+    [ -d "$src" ] || fail "$repo is not in the offline bundle ($src)"
+    say "   copying $repo from the offline bundle …"
+    mkdir -p "$CACHE/hub" && cp -a "$src" "$CACHE/hub/" || fail "copy of $repo failed"
+    size=$(du -sLBG "$dir" 2>/dev/null | awk '{print $1+0}')
+    [ "${size:-0}" -ge "$min_gb" ] || fail "$repo only ${size:-0} GB after copy (expected ≥ ${min_gb} GB)"
+    say "   $repo installed (${size} GB)"; return 0
   fi
   say "   downloading $repo …"
   docker run --rm -e HF_TOKEN -e HF_HUB_ENABLE_HF_TRANSFER=0 \
@@ -82,6 +94,12 @@ preflight() {
   docker info >/dev/null 2>&1 || fail "docker is not usable by $(id -un). An admin must run: sudo usermod -aG docker $(id -un)   (then log out and back in)"
   command -v curl >/dev/null || fail "curl not found"
   mkdir -p "$CACHE" || fail "cannot create $CACHE"
+  if ! docker image inspect "$IMG" >/dev/null 2>&1 && [ -n "$BUNDLE" ]; then
+    say "== loading $IMG from the offline bundle (~3–5 min)"
+    command -v zstd >/dev/null || fail "zstd not found"
+    zstd -dc "$BUNDLE/images/vllm.tar.zst" | docker load -q >/dev/null || fail "docker load of the vLLM image failed"
+    docker image inspect "$IMG" >/dev/null 2>&1 || fail "bundle image does not provide $IMG"
+  fi
   if ! docker image inspect "$IMG" >/dev/null 2>&1; then
     say "== pulling $IMG (~30 GB, one time)"
     docker pull -q "$IMG" >/dev/null || fail "docker pull $IMG failed"
