@@ -6,7 +6,7 @@ NemoClaw sandbox. The sandboxes still run on the head node; only inference
 goes across the network.
 
 ```text
-spark-862e (head, 192.168.1.124)               spark-ae2c (worker, 192.168.1.188)
+Spark 1 (head)                                 Spark 2 (worker)
   reef backend :8001 / UI :4454                  reef-nemotron  :8000  Nemotron 3.5 Lightning 30B NVFP4 (+DSpark spec-decode)
   4 NemoClaw sandboxes ──── scoped egress ─────► reef-coder     :8010  Qwen3-Coder 30B-A3B FP8
   reef-vllm :8000 Qwen3.6 35B-A3B NVFP4 ◄── inference.local (gateway route)
@@ -17,16 +17,19 @@ Qwen3-Coder (Spark 2). Planner, writer and lead → Qwen3.6 (Spark 1).
 
 ## Bring-up
 
+Use the installer from the repo root; it does all of this (see README):
+
 ```bash
-# node2 (serial launch, ~10 min first time for downloads)
-scp scripts/cluster/node2_models.sh nvidia@192.168.1.188:~/ && ssh nvidia@192.168.1.188 ./node2_models.sh
-# node1
-scripts/cluster/node1_model.sh
-cat scripts/cluster/env.cluster >> backend/.env     # roster + default pins + nodes
-./reef up
+./install.sh            # asks for the worker address; no sudo, no hardcoded IPs
 ```
 
-All three model containers use `--restart unless-stopped`.
+Under the hood: `scripts/cluster/models.sh worker` runs on the worker over SSH
+(Nemotron :8000, then Qwen3-Coder :8010), `scripts/cluster/models.sh head` runs
+on the head (Qwen3.6 :8000), `backend/.env` is generated with the roster, pins
+and nodes, and `./reef up` creates the sandboxes and starts the app.
+
+All three model containers use `--restart unless-stopped` and run offline
+after the first download.
 
 ## How it works
 

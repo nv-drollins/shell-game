@@ -169,9 +169,9 @@ if [ "$MODE" = cluster ]; then
   wsh "mkdir -p ~/.claw-and-order" || die "cannot write to worker home"
   scp -q "${SSH_OPTS[@]}" "$ROOT/scripts/cluster/models.sh" "$WORKER:.claw-and-order/models.sh" || die "scp to worker failed"
   printf '%s\n' "${HF_TOKEN:-}" | wsh "read -r HF_TOKEN; export HF_TOKEN REEF_HF_CACHE='$HF_CACHE' REEF_VLLM_IMAGE='$VLLM_IMAGE'; bash ~/.claw-and-order/models.sh worker" \
-    | sed 's/^/  [worker] /' ; [ "${PIPESTATUS[1]}" = 0 ] || die "worker models failed — see output above"
+    | sed -u 's/^/  [worker] /' ; [ "${PIPESTATUS[1]}" = 0 ] || die "worker models failed — see output above"
 fi
-bash "$ROOT/scripts/cluster/models.sh" head | sed 's/^/  [head] /'; [ "${PIPESTATUS[0]}" = 0 ] || die "head model failed — see output above"
+bash "$ROOT/scripts/cluster/models.sh" head | sed -u 's/^/  [head] /'; [ "${PIPESTATUS[0]}" = 0 ] || die "head model failed — see output above"
 
 # Cross-node reachability (the head's sandboxes call the worker's models directly).
 if [ "$MODE" = cluster ]; then
@@ -207,7 +207,9 @@ else
   ok "nemoclaw $(nemoclaw --version 2>/dev/null | grep -oE '[0-9.]+' | head -1), $(openshell --version 2>/dev/null)"
 fi
 # Remove NemoClaw's own default assistant/model if its onboarding created them.
-docker rm -f nemoclaw-vllm >/dev/null 2>&1 && warn "removed NemoClaw's default nemoclaw-vllm container (Reef uses its own models)"
+if docker ps -a --format '{{.Names}}' | grep -qx nemoclaw-vllm; then
+  docker rm -f nemoclaw-vllm >/dev/null 2>&1 && warn "removed NemoClaw's default nemoclaw-vllm container (Reef uses its own models)"
+fi
 nemoclaw my-assistant destroy --yes >/dev/null 2>&1 || true
 
 # --- 4. backend/.env ------------------------------------------------------------
@@ -252,7 +254,7 @@ ok "wrote backend/.env ($MODE mode)"
 step "5/6  Sandboxes + backend + UI"
 "$ROOT/reef" down >/dev/null 2>&1 || true
 "$ROOT/reef" up 2>&1 | tail -n 12 | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || die "'./reef up' failed — see $LOG and /tmp/nemoclaw-reef-backend.log"
-live="$(openshell sandbox list 2>/dev/null | grep -c ' Ready')"
+live="$(openshell sandbox list 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '$NF=="Ready"' | wc -l)"
 [ "$live" -ge 4 ] && ok "$live sandboxes Ready" || warn "only $live sandboxes Ready — re-run ./reef up"
 if [ "$MODE" = cluster ]; then
   tel="$(curl -s -m 15 http://127.0.0.1:8001/cluster/telemetry)"

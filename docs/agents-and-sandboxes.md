@@ -124,10 +124,10 @@ message the clearest one.
 It's configuration, not code. Nothing in Reef hard-codes node names or
 counts.
 
-1. **Prep the node** (same as spark-ae2c): Docker + NVIDIA runtime, the
-   `~/.hive_secrets.env` HF token, and passwordless SSH from spark-862e
+1. **Prep the node** (same prereqs as the worker): Docker + NVIDIA Container
+   Toolkit, and key-based SSH from the head node
    (used only for telemetry). NemoClaw is **not** needed on model-only nodes.
-2. **Serve a model:** copy and edit `scripts/cluster/node2_models.sh` (model
+2. **Serve a model:** copy a recipe from `scripts/cluster/models.sh` (model
    name, port, `--served-model-name`, `--gpu-memory-utilization`). Launch
    models one at a time.
 3. **Tell Reef about it** in `backend/.env`:
@@ -140,8 +140,8 @@ counts.
    two columns past two nodes). Sandboxes get their egress rule for the new
    host automatically on each agent's first turn.
 
-**What a third Spark buys you:** headroom (spark-ae2c is at ~98/122 GB), or a
+**What a third Spark buys you:** headroom (the worker is at ~98/122 GB), or a
 bigger model. A third GB10 could host e.g. a larger Nemotron for the lead or
-writer. The sandboxes themselves stay on spark-862e. Spreading *sandboxes*
+writer. The sandboxes themselves stay on the head node. Spreading *sandboxes*
 across nodes would need NemoClaw/OpenShell on each node and a backend change,
 so that's a project, not a config edit.

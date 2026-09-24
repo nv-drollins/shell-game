@@ -33,7 +33,7 @@ GPU bars are live `nvidia-smi` from both Sparks.
 
 1. `./reef status`. vllm, backend and frontend should be UP, and all 4
    sandboxes live.
-2. Open `http://192.168.1.124:4454` and click **Demo Ready**. It runs the
+2. Open `http://<head-address>:4454` and click **Demo Ready**. It runs the
    readiness checks. `Hermes command not configured` is the only expected
    warning.
 3. The cluster panel should show both Sparks with temperature and power
