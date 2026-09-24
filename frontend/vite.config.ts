@@ -35,6 +35,7 @@ export default defineConfig({
       "/lobsters": BACKEND,
       "/skills": BACKEND,
       "/models": BACKEND,
+      "/cluster": BACKEND,
       "/demo": BACKEND,
     },
   },

@@ -267,6 +267,7 @@ export function normalizeAgentSnapshot(
       typeof raw.connect_command === "string" ? raw.connect_command : undefined,
     tools,
     openclaw_skills,
+    model_id: typeof raw.model_id === "string" ? raw.model_id : null,
     // User-picked shell color from the Build a Claw form. Without this,
     // the map falls back to the name-keyed palette and every spawned
     // lobster reads as plain-coral.

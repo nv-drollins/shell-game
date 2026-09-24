@@ -85,6 +85,8 @@ export interface AgentInfo {
    *  via `openclaw skills install <slug> --agent <claw_id>`. These ARE
    *  real, persistent skills the agent can invoke inside the sandbox. */
   openclaw_skills?: string[];
+  /** Cluster roster model this agent is pinned to (null = default). */
+  model_id?: string | null;
   /** Optional shell color override (hex like "#ff6f61"). Set when a user
    *  builds a lobster with the color picker; null/undefined means fall back
    *  to the name-keyed default palette. */

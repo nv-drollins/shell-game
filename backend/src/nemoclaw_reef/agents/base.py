@@ -77,6 +77,8 @@ class Agent:
         self._pending_location: str | None = None  # set when move starts, applied on arrival
         self.current_task: str | None = None
         self.llm = llm_client
+        # Cluster roster id this agent is pinned to (None = default model).
+        self.model_id: str | None = None
         self.memory = memory
         self.event_queue: list[ReefEvent] = []
         self.findings: list[str] = []
@@ -274,6 +276,7 @@ class Agent:
             "connect_command": self.connect_command,
             "tools": list(self.tools),
             "openclaw_skills": list(self.openclaw_skills),
+            "model_id": self.model_id,
             "color": self.color,
             "appearance": self.appearance,
         }

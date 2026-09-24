@@ -310,6 +310,8 @@ async def add_lobster(req: AddLobsterRequest) -> dict[str, object]:
     # with a unique slot from the room's seat tracker so they appear at
     # distinct positions immediately.
     from nemoclaw_reef.state.layout import get_room_position
+    from nemoclaw_reef.cluster import roster as _roster
+    _roster.bind_agent(agent, llm)
     agent.location = "break_room"
     agent.position = get_room_position("break_room", agent.name)
 

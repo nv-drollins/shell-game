@@ -110,6 +110,23 @@ class Settings(BaseSettings):
     # NEMOCLAW_REEF_EXTRA_MODEL_PROFILES.
     extra_model_profiles: Annotated[list[dict[str, Any]], NoDecode] = []
 
+    # Cluster model roster for per-agent model routing across nodes. JSON
+    # list of {id,label,node,base_url,model,kind?,api_key?,sandbox?,
+    # context_window?,color?}. sandbox="inference" means sandboxes use the
+    # gateway's managed inference.local route for that model (host-local
+    # default); otherwise sandboxes call base_url directly through a scoped
+    # egress preset. Empty disables per-agent routing.
+    model_roster: Annotated[list[dict[str, Any]], NoDecode] = []
+
+    # Default agent-name -> roster id assignments (JSON object). Agents not
+    # listed use the default model. Reassign live from the agent panel.
+    agent_models: Annotated[dict[str, str], NoDecode] = {}
+
+    # Cluster nodes for the telemetry strip: JSON list of
+    # {name,label,ssh,color}. ssh="local" polls this host; otherwise
+    # user@host (passwordless SSH required).
+    cluster_nodes: Annotated[list[dict[str, Any]], NoDecode] = []
+
     @field_validator("allowed_file_paths", "extra_bin_paths", mode="before")
     @classmethod
     def parse_path_list(cls, value: Any) -> Any:
@@ -122,7 +139,7 @@ class Settings(BaseSettings):
             return json.loads(text)
         return [part.strip() for part in text.split(",") if part.strip()]
 
-    @field_validator("extra_model_profiles", mode="before")
+    @field_validator("extra_model_profiles", "model_roster", "cluster_nodes", "agent_models", mode="before")
     @classmethod
     def parse_profile_list(cls, value: Any) -> Any:
         if not isinstance(value, str):

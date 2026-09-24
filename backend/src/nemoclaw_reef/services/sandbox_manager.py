@@ -28,6 +28,7 @@ from uuid import uuid4
 from nemoclaw_reef.agents.base import Agent
 from nemoclaw_reef.claw_config import SANDBOX_WORKSPACES, SandboxWorkspace
 from nemoclaw_reef.config import settings
+from nemoclaw_reef.cluster import roster as cluster_roster
 from nemoclaw_reef.models import AgentState
 from nemoclaw_reef.state.layout import get_room_position, release_room_seat
 from nemoclaw_reef.state.reef_state import ReefState
@@ -927,11 +928,35 @@ class SandboxManager:
             phase="profile",
             message=f"Preparing {agent.name}'s OpenClaw profile in this sandbox.",
         )
+        openclaw_model = f"inference/{settings.nemoclaw_model or settings.llm_model}"
+        roster_entry = cluster_roster.entry_for_agent(agent.name)
+        if roster_entry is not None:
+            wired = await cluster_roster.ensure_sandbox_model(sandbox_name, roster_entry)
+            if wired.get("ok"):
+                openclaw_model = roster_entry.openclaw_model_ref
+                await self._broadcast_progress(
+                    run_id=run_id,
+                    sandbox_name=sandbox_name,
+                    agent=agent.name,
+                    phase="model",
+                    message=(
+                        f"{agent.name} runs on {roster_entry.label}"
+                        f"{' @ ' + roster_entry.node if roster_entry.node else ''}."
+                    ),
+                )
+            else:
+                logger.warning(
+                    "Roster model %s unavailable in %s for %s: %s — using default",
+                    roster_entry.id, sandbox_name, agent.name, wired.get("error"),
+                )
+        meta = self._run_meta.get(run_id)
+        if meta is not None:
+            meta.setdefault("agent_models", {})[agent.name] = openclaw_model
         ensure_result = await ensure_openclaw_agent(
             sandbox_name=sandbox_name,
             claw_id=agent.claw_id,
             display_name=agent.name,
-            model=f"inference/{settings.nemoclaw_model or settings.llm_model}",
+            model=openclaw_model,
             skills=list(agent.openclaw_skills),
             working_dir=f"{DEFAULT_RUNS_WORKDIR}/{run_id}/{agent.claw_id}",
             timeout_seconds=settings.openclaw_profile_timeout_seconds,

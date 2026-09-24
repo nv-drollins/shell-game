@@ -31,6 +31,8 @@ interface ThreeUnderwaterMapProps {
   onOpenSandbox?: (sandboxName: string) => void;
   messages: { id?: string; agent: string; target: string; message: string; type: string; timestamp?: string }[];
   hasActiveQuery?: boolean;
+  /** Cluster roster id -> hex color; draws a model ring under each agent. */
+  modelColors?: Record<string, string>;
 }
 
 interface AgentActor {
@@ -43,6 +45,8 @@ interface AgentActor {
   speech: THREE.Sprite;
   speechKey: string | null;
   ring: THREE.Mesh;
+  modelRing: THREE.Mesh;
+  modelKey: string;
   target: THREE.Vector3;
   roamTarget: THREE.Vector3;
   nextRoamAt: number;
@@ -1968,6 +1972,9 @@ function makeCrab(agent: AgentInfo) {
   ring.visible = false;
   group.add(ring);
 
+  const modelRing = makeModelRing();
+  group.add(modelRing);
+
   const bubbles = makeBubbles(5);
   bubbles.visible = false;
   group.add(bubbles);
@@ -1989,6 +1996,8 @@ function makeCrab(agent: AgentInfo) {
     speech,
     speechKey: null,
     ring,
+    modelRing,
+    modelKey: "",
     target: start.clone(),
     roamTarget: start.clone(),
     nextRoamAt: 0,
@@ -2129,6 +2138,9 @@ export function makeLobster(agent: AgentInfo) {
   ring.visible = false;
   group.add(ring);
 
+  const modelRing = makeModelRing();
+  group.add(modelRing);
+
   const bubbles = makeBubbles(5);
   bubbles.visible = false;
   group.add(bubbles);
@@ -2150,6 +2162,8 @@ export function makeLobster(agent: AgentInfo) {
     speech,
     speechKey: null,
     ring,
+    modelRing,
+    modelKey: "",
     target: start.clone(),
     roamTarget: start.clone(),
     nextRoamAt: 0,
@@ -2157,6 +2171,18 @@ export function makeLobster(agent: AgentInfo) {
     sandboxSettled: Boolean(sandboxRoomForAgent(agent)),
     visualKey: agentVisualKey(agent),
   };
+}
+
+/** Flat halo under an agent, tinted with its cluster model's color. */
+function makeModelRing() {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(1.2, 1.55, 48),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.035;
+  ring.visible = false;
+  return ring;
 }
 
 function lobsterShell(name: string, colorOverride?: string | null) {
@@ -2386,8 +2412,11 @@ export default function ThreeUnderwaterMap({
   onOpenSandbox,
   messages,
   hasActiveQuery,
+  modelColors,
 }: ThreeUnderwaterMapProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const modelColorsRef = useRef(modelColors);
+  modelColorsRef.current = modelColors;
   const agentsRef = useRef(agents);
   const selectedRef = useRef(selectedAgent);
   const activeQueryRef = useRef(hasActiveQuery);
@@ -2609,6 +2638,22 @@ export default function ThreeUnderwaterMap({
         actor.group.scale.setScalar(selected ? 1.28 : 1.12);
         actor.ring.visible = selected;
         actor.ring.rotation.z = elapsed * 1.4;
+        {
+          const liveAgent = agentsRef.current.find((a) => a.name === name);
+          const modelColor = liveAgent?.model_id ? modelColorsRef.current?.[liveAgent.model_id] : undefined;
+          const key = modelColor ?? "";
+          if (key !== actor.modelKey) {
+            actor.modelKey = key;
+            const mat = actor.modelRing.material as THREE.MeshBasicMaterial;
+            if (modelColor) mat.color.set(modelColor);
+            actor.modelRing.visible = Boolean(modelColor);
+          }
+          if (actor.modelRing.visible) {
+            (actor.modelRing.material as THREE.MeshBasicMaterial).opacity = focusedWork
+              ? 0.6 + 0.35 * Math.sin(elapsed * 5)
+              : 0.8;
+          }
+        }
 
         actor.claws.forEach((claw, index) => {
           claw.rotation.y = Math.sin(elapsed * 5 + index * Math.PI + name.length) * (animated ? 0.32 : 0.14);

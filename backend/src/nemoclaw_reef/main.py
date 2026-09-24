@@ -45,6 +45,8 @@ from nemoclaw_reef.routes import query as query_route
 from nemoclaw_reef.routes import sandboxes as sandboxes_route
 from nemoclaw_reef.routes import state as state_route
 from nemoclaw_reef.routes import websocket as websocket_route
+from nemoclaw_reef.routes import cluster as cluster_route
+from nemoclaw_reef.cluster import roster as cluster_roster
 
 logging.basicConfig(
     level=logging.INFO,
@@ -93,6 +95,7 @@ async def lifespan(app: FastAPI):
         mem = AgentMemory(agent_name=role.name, db_path=settings.db_path)
         await mem.init_db()
         agent = Agent(role_config=role, llm_client=llm, memory=mem)
+        cluster_roster.bind_agent(agent, llm)
         agents.append(agent)
         reef.register_agent(
             name=role.name,
@@ -103,6 +106,7 @@ async def lifespan(app: FastAPI):
             species=agent.species,
             runtime=agent.runtime,
         )
+        reef.agent_states[role.name]["model_id"] = agent.model_id
 
     # 4. Broadcaster + Orchestrator.
     broadcaster = Broadcaster()
@@ -165,6 +169,7 @@ app.include_router(agents_route.router)
 app.include_router(models_route.router)
 app.include_router(health_route.router)
 app.include_router(websocket_route.router)
+app.include_router(cluster_route.router)
 
 
 def run() -> None:

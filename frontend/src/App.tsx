@@ -11,6 +11,8 @@ import LobsterDetailModal from "./components/LobsterDetailModal";
 import LobsterBuilder from "./components/LobsterBuilder";
 import ModelSelector from "./components/ModelSelector";
 import DemoReadinessPanel from "./components/DemoReadinessPanel";
+import ClusterPanel from "./components/ClusterPanel";
+import { useCluster } from "./hooks/useCluster";
 import WaterCoolerControls from "./components/WaterCoolerControls";
 import HistoryPanel from "./components/HistoryPanel";
 import SandboxOrchestrator from "./components/SandboxOrchestrator";
@@ -232,6 +234,11 @@ export default function App() {
     getAgent,
     workflowPhase,
   } = useReefState(reefState);
+  const { cluster, telemetry, assign: assignModel } = useCluster();
+  // Roster assignments are authoritative for model pins (reef_state may lag).
+  const agentsWithModels = cluster.enabled
+    ? reefState.agents.map((a) => ({ ...a, model_id: cluster.assignments[a.name] ?? null }))
+    : reefState.agents;
 
   const [presentationMode, setPresentationMode] = useState(false);
   const [commsDockOpen, setCommsDockOpen] = useState(false);
@@ -380,7 +387,8 @@ export default function App() {
         <ErrorBoundary label="Scene">
           <ThreeUnderwaterMap
             key={sandboxSceneKey}
-            agents={reefState.agents}
+            agents={agentsWithModels}
+            modelColors={Object.fromEntries(cluster.roster.map((m) => [m.id, m.color]))}
             sandboxes={sandboxesIndex}
             selectedAgent={selectedAgent}
             onSelectAgent={selectAgent}
@@ -419,6 +427,12 @@ export default function App() {
       </header>
 
       <HealthBanner />
+
+      {cluster.enabled && !presentationMode && (
+        <div className="pointer-events-none absolute right-5 top-24 z-10">
+          <ClusterPanel cluster={cluster} telemetry={telemetry} onSelectAgent={selectAgent} />
+        </div>
+      )}
 
       {sandboxNotice && (
         <div
@@ -619,6 +633,8 @@ export default function App() {
         <ErrorBoundary label="Lobster Detail">
           <LobsterDetailModal
             agent={selectedAgentInfo}
+            cluster={cluster}
+            onAssignModel={assignModel}
             thoughts={selectedAgentThoughts}
             recentMessages={selectedAgentMessages}
             onClose={() => selectAgent(null)}

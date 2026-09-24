@@ -3,9 +3,13 @@ import type { AgentInfo, ChatMessage, ActivityEntry } from "../types";
 import { getClawMetadata } from "../utils/claws";
 import { AGENT_COLORS, ROLE_LABELS } from "../utils/sprites";
 import LobsterStage from "./LobsterStage";
+import { useState } from "react";
+import type { ClusterInfo } from "../hooks/useCluster";
 
 interface Props {
   agent: AgentInfo;
+  cluster?: ClusterInfo;
+  onAssignModel?: (agent: string, modelId: string | null) => Promise<void>;
   thoughts: ActivityEntry[];
   recentMessages: ChatMessage[];
   onClose: () => void;
@@ -34,10 +38,15 @@ const STATE_BADGE: Record<string, string> = {
 
 export default function LobsterDetailModal({
   agent,
+  cluster,
+  onAssignModel,
   thoughts,
   recentMessages,
   onClose,
 }: Props) {
+  const [modelBusy, setModelBusy] = useState(false);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const currentModelId = cluster?.assignments[agent.name] ?? null;
   const color = AGENT_COLORS[agent.name] ?? "#9ad7ff";
   const claw = getClawMetadata(agent.name);
   const clawId = agent.claw_id ?? claw?.clawId;
@@ -153,6 +162,56 @@ export default function LobsterDetailModal({
                     </div>
                   )}
                 </div>
+              </section>
+            )}
+
+            {cluster?.enabled && onAssignModel && agent.runtime !== "hermes" && (
+              <section className="mb-4 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/45">
+                  Model · runs on
+                </p>
+                <div className="grid gap-1.5">
+                  {cluster.roster.map((m) => {
+                    const active = currentModelId === m.id;
+                    const node = cluster.nodes.find((n) => n.name === m.node);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        disabled={modelBusy}
+                        onClick={async () => {
+                          if (active) return;
+                          setModelBusy(true);
+                          setModelError(null);
+                          try {
+                            await onAssignModel(agent.name, m.id);
+                          } catch (err) {
+                            setModelError(err instanceof Error ? err.message : String(err));
+                          } finally {
+                            setModelBusy(false);
+                          }
+                        }}
+                        className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition ${
+                          active ? "bg-white/[0.10]" : "border-white/10 hover:bg-white/[0.06]"
+                        } disabled:opacity-60`}
+                        style={active ? { borderColor: m.color || "#76b900" } : undefined}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: m.color || "#76b900" }} />
+                          <span className="truncate text-[12px] font-medium text-white/90">{m.label}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] text-white/50">
+                          {node?.label || m.node}
+                          {active ? " ✓" : ""}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-[10.5px] leading-snug text-white/40">
+                  Applies to reef chat now and to this agent's next OpenClaw turn in any sandbox.
+                </p>
+                {modelError && <p className="mt-1 text-[11px] text-rose-300">{modelError}</p>}
               </section>
             )}
 
