@@ -38,3 +38,9 @@ Thumbs.db
 reports/
 .run/
 minecraft-claw-mobs/
+
+# installer state
+.reef-cluster.conf
+.install.log
+.install-e2e.json
+backend/.env.bak.*
