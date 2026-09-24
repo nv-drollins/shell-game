@@ -278,17 +278,25 @@ class ClusterRoster:
             }],
         }
         payload = base64.b64encode(
-            json.dumps({"id": entry.provider_id, "block": block}).encode()
+            json.dumps({"id": entry.provider_id, "block": block, "ref": entry.openclaw_model_ref}).encode()
         ).decode()
         # Single line, double quotes only (openshell exec rejects newlines).
+        # Also pins per-model params: reasoning models (Nemotron) otherwise
+        # spend turns thinking and can end a tool loop with an empty answer
+        # ("non_deliverable_terminal_turn"). Mirrors OpenClaw's bundled
+        # NVIDIA default: enable_thinking false + force_nonempty_content.
         patch_py = (
             "import base64,json,sys;"
             "a=json.loads(base64.b64decode(sys.argv[1]));"
             "p=\"/sandbox/.openclaw/openclaw.json\";"
             "c=json.load(open(p));"
+            "old=json.dumps(c,sort_keys=True);"
             "pv=c.setdefault(\"models\",{}).setdefault(\"providers\",{});"
-            "same=pv.get(a[\"id\"])==a[\"block\"];"
             "pv[a[\"id\"]]=a[\"block\"];"
+            "dm=c.setdefault(\"agents\",{}).setdefault(\"defaults\",{}).setdefault(\"models\",{});"
+            "e=dm.setdefault(a[\"ref\"],{});"
+            "e.setdefault(\"params\",{})[\"chat_template_kwargs\"]={\"enable_thinking\":False,\"force_nonempty_content\":True};"
+            "same=json.dumps(c,sort_keys=True)==old;"
             "same or open(p,\"w\").write(json.dumps(c,indent=2)+chr(10));"
             "print(\"PROVIDER\",\"same\" if same else \"written\",a[\"id\"])"
         )

@@ -47,13 +47,19 @@ _OPENCLAW_CONFIG_CLEANUP_PATCH = (
     "llm=defaults.get('llm');"
     "changed=changed or (isinstance(llm,dict) and llm.pop('idleTimeoutSeconds',None) is not None);"
     "changed=changed or (isinstance(llm,dict) and not llm and defaults.pop('llm',None) is not None);"
+    # Direct structured tool calls. Tool Search (search -> describe -> call)
+    # makes mid-size local models loop on indirection until the turn budget
+    # runs out; NemoClaw's own blueprint disables it for Nemotron likewise.
+    "tl=cfg.setdefault('tools',{});"
+    "changed=(tl.get('toolSearch') is not False) or changed;"
+    "tl['toolSearch']=False;"
     "text=json.dumps(cfg,indent=2)+'\\n';"
     "p.write_text(text) if changed else None;"
     "h=hashlib.sha256(p.read_bytes()).hexdigest();"
     "hp=p.with_name('.config-hash');"
     "hp.write_text(f'{h}  openclaw.json\\n') if changed or hp.exists() else None;"
     "marker=p.with_name('.lobster-openclaw-timeout');"
-    "desired='config-cleanup-v2\\n';"
+    "desired='config-cleanup-v3\\n';"
     "marker.write_text(desired) if changed or (not marker.exists()) or marker.read_text()!=desired else None;"
     "restart=changed;"
     "print('restart' if restart else 'ok')"
@@ -323,6 +329,11 @@ async def ensure_openclaw_agent(
         'entry=entry or lst[-1];'
         'entry["workspace"]=workspace;'
         'entry.update({\"model\":sys.argv[4]}) if len(sys.argv)>4 and sys.argv[4] else None;'
+        # Reef coordinates the relay itself; a sub-agent spawn makes the turn
+        # return "NO_REPLY" before the delegated work lands. Deny them.
+        'tp=entry.setdefault(\"tools\",{});'
+        'dn=tp.setdefault(\"deny\",[]);'
+        '[dn.append(t) for t in (\"sessions_spawn\",\"subagents\") if t not in dn];'
         'entry.update({"skills":skills}) if skills else entry.pop("skills",None);'
         'open(p,"w").write(json.dumps(c,indent=2));'
         'print("FILTER OK",aid,workspace,skills)'

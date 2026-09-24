@@ -1,6 +1,6 @@
 # NemoClaw Reef — demo script (two-Spark cluster)
 
-A 5–7 minute walkthrough. Each beat shows one real capability. Nothing here is
+A 5–8 minute walkthrough (timings measured live below). Each beat shows one real capability. Nothing here is
 simulated: agents are OpenClaw runtimes inside NemoClaw/OpenShell sandboxes,
 code actually executes, network denials are enforced by OpenShell, and the
 GPU bars are live `nvidia-smi` from both Sparks.
@@ -63,7 +63,7 @@ role, its skills, and **Model · runs on**.
    > "Clawdia's thinking on Nemotron, Spark 2 is at 95%... now Snips is
    > writing code on Qwen-Coder, still Spark 2... and Captain Claw wraps up
    > on Spark 1. Watch the load move."
-4. When it finishes (~3 min), open **Run artifacts**. `fib.py` is a real file
+4. When it finishes (~1.5–3 min), open **Run artifacts**. `fib.py` is a real file
    in the sandbox and really ran.
 
 Faster alternative: the **Build Web App** quick start. The team writes
@@ -98,6 +98,72 @@ Swap it back to Qwen-Coder afterwards.
 - Or just type a question into **Ask the team** at the bottom. Free
   lobsters gather in the war room and Pearl writes the answer to the
   whiteboard.
+
+## Rehearsal timings (measured live on the two Sparks)
+
+| Beat | Measured | Notes |
+|---|---|---|
+| 1. The reef | ~30 s | talk track only |
+| 2. Cross-Spark team (Fibonacci) | **83 s** (earlier runs 174–176 s) | Spark 2 peaks 95% for Clawdia/Snips, then Spark 1 peaks 96% for Captain Claw |
+| 3. Model hot-swap | instant | click-bound, ~15 s with narration |
+| 4a. Policy Walk (deny) | **24–30 s** | agent reports `HTTP/1.1 403 Forbidden … CONNECT tunnel failed` |
+| 4b. Approve + Retry last | **~5 s approve + 20–32 s run** | same command now returns `HTTP/1.1 200 OK` |
+| 5. Ask the team | **24–45 s** per question | war-room chat, then Pearl writes the whiteboard |
+
+**Total:** about **5 minutes** of machine time. Budget **7–8 minutes** with talk.
+
+Beat 4 needs nothing on your side as long as the Sparks themselves reach the
+internet. The sandbox egress is closed by design; the Approve click is what
+opens it. That is the demo.
+
+### Tips from the rehearsal
+- Run **one sandbox task at a time**. Reef queues concurrent team runs
+  (`SANDBOX_MAX_CONCURRENT_OPENCLAW_RUNS`, set to 2 here). A second run
+  started mid-demo waits, and then looks slow.
+- When you want real code, say **"run it with python3 and paste the
+  output"**. Snips reliably does it, and the file shows up under Run
+  artifacts.
+- **Ask the team** (bottom bar) uses every free lobster, so it's the fastest
+  way to light up all seven agents at once. **Sandbox tasks** use only the
+  team you dropped into the hut, so they're the way to show a specific
+  cross-Spark lineup.
+
+## Question bank
+
+### A. "Ask the team" (bottom bar, 25–95 s, every free lobster joins)
+Each style brings different agents forward. Measured speaking order in
+brackets.
+
+1. **Fact-check** *(fastest, 36 s)*: "Is it true that goldfish only have a
+   3-second memory? Fact-check it."
+   → Captain Claw kicks off, Clawdia and Coraline research in parallel,
+   Coraline delivers the verdict, and Pearl writes **Verdict: FALSE**.
+2. **Checklist** *(24 s)*: "What are the three most important things to
+   check before buying a used electric car? Short checklist."
+   → Clawdia and Coraline, then Shelldon, then Pearl. Cites real sources
+   (Recurrent, Pod Point).
+3. **Compare & recommend** *(45 s)*: "Compare the Raspberry Pi 5 and the
+   NVIDIA Jetson Orin Nano for a hobby robot. Which should I buy and why?"
+   → Shelldon ranks, Reefus structures, Pearl recommends.
+4. **Plan** *(95 s, all 7 agents)*: "Plan a 3-day first-time trip to
+   Amsterdam for IBC week. Keep it practical."
+   → Reefus and Captain Claw drive the structure. This is the busiest
+   war room; use it when you want the whole reef moving.
+
+### B. Sandbox team tasks (drop the team in a hut, paste, Run)
+Each uses a different lineup, so different Sparks and models light up.
+
+| # | Team (models) | Task to paste | Measured | What visitors see |
+|---|---|---|---|---|
+| B1 | Clawdia 🔵 · Snips 🩷 · Captain Claw 🟢 | *Beat 2 Fibonacci task* | 83–176 s | load hops Spark 2 → Spark 1, `fib.py` artifact |
+| B2 | Snips 🩷 · Coraline 🔵 · Pearl 🟢 | "Snips: write wordfreq.py that prints the 5 most common words in a short paragraph embedded in the script (ignore case and punctuation), run it with python3 and paste the output. Coraline: read Snips's wordfreq.py and point out one real edge case it mishandles. Do not rewrite it. Pearl: write a 3-line README.md for the script." | 115 s | code → **peer review** → docs. Coraline finds the apostrophe/contraction bug, and Pearl's README mentions it |
+| B3 | Reefus 🟢 · Snips 🩷 · Coraline 🔵 | "Reefus: plan a one-page 'Meet the Reef' web page in 3 bullet points. Snips: build it as index.html in your working directory (self-contained, inline CSS, under 30 KB, no server, no web search). Coraline: open Snips's index.html, check it against Reefus's plan and list anything missing." | 190 s | plan → build → QA. Open `index.html` via **Preview** |
+| B4 | Shelldon 🔵 · Reefus 🟢 · Captain Claw 🟢 | "Shelldon: inspect this sandbox with read-only commands (uname -a, nproc, free -m, df -h /sandbox, python3 --version) and report the numbers in a small table. Reefus: based on those numbers, propose a 3-step plan for what workloads this sandbox is and is not suited for. Captain Claw: give a 2-sentence verdict. Do not use web search." | 225 s | agents **introspect their own sandbox** (ARM64, 20 cores). Good for "is this real?" skeptics |
+| B5 | Snips 🩷 alone | "Snips: write primes.py that prints all prime numbers below 60, run it with python3 and paste the output." | 55 s | fastest real-code proof |
+
+Tip: for a visitor who asks "can it do X?", adapt **B2's pattern**. One agent
+builds, one checks, one writes it up. Name each agent in the task so the
+relay has a clear order.
 
 ## Between visitors
 - Header **Reset**: clears the session (runs, chat, teams). Files and
