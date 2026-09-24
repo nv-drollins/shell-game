@@ -1,0 +1,340 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# NemoClaw Reef — one entry point for setup and daily operation.
+#
+#   ./reef setup     install host prerequisites (Node, openclaw, nemoclaw, openshell)
+#   ./reef check     read-only doctor: prereqs, network, ports, model endpoint
+#   ./reef vllm      start a local vLLM model server (optional; NVIDIA GPU)
+#   ./reef up        sandboxes + backend + frontend (idempotent)
+#   ./reef down      stop frontend + backend; --all also stops vLLM
+#   ./reef status    what is running, where, and whether it is healthy
+#
+# Every knob is an environment variable — see .env.example for the backend
+# surface and scripts/launch_vllm.sh for the model-server surface.
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib.sh
+source "$ROOT_DIR/scripts/lib.sh"
+
+# The host CLIs live in ~/.local/bin (nemoclaw, openshell, uv) and nvm's bin
+# (node, npm, openclaw). Non-interactive shells (ssh commands, cron) don't
+# source the profiles that add them, so make them visible here.
+export PATH="$HOME/.local/bin:$PATH"
+use_node >/dev/null 2>&1 || true
+
+# backend/.env is a first-class config path (README documents it). Load its
+# NEMOCLAW_REEF_* entries as defaults so the launcher's own decisions (model
+# probe, endpoint computation) see them — real shell env always wins.
+load_env_defaults() {
+  local file="$ROOT_DIR/backend/.env" line key val
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line; do
+    [[ "$line" =~ ^[[:space:]]*(NEMOCLAW_REEF_[A-Z0-9_]+)=(.*)$ ]] || continue
+    key="${BASH_REMATCH[1]}"
+    val="${BASH_REMATCH[2]}"
+    [[ -n "${!key:-}" ]] || export "$key=$val"
+  done <"$file"
+}
+load_env_defaults
+
+BACKEND_PORT="${BACKEND_PORT:-8001}"
+FRONTEND_PORT="${FRONTEND_PORT:-4454}"
+VLLM_PORT="${VLLM_PORT:-8000}"
+BASE_URL="${NEMOCLAW_REEF_LLM_BASE_URL:-http://127.0.0.1:${VLLM_PORT}/v1}"
+BACKEND_LOG="${BACKEND_LOG:-/tmp/nemoclaw-reef-backend.log}"
+FRONTEND_LOG="${FRONTEND_LOG:-/tmp/nemoclaw-reef-frontend.log}"
+BACKEND_PID_FILE="${BACKEND_PID_FILE:-/tmp/nemoclaw-reef-backend.pid}"
+FRONTEND_PID_FILE="${FRONTEND_PID_FILE:-/tmp/nemoclaw-reef-frontend.pid}"
+VLLM_PID_FILE="${VLLM_PID_FILE:-/tmp/nemoclaw-reef-vllm.pid}"
+
+usage() {
+  sed -n '4,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+# Fail fast when the health probe fails but something else holds the port.
+require_port_free_or_ours() {
+  local port="$1" what="$2"
+  local pid
+  pid="$(port_listener_pid "$port")"
+  if [[ -z "$pid" ]]; then return 0; fi
+  fail "$what port :$port is held by pid $pid ($(proc_cmdline "$pid" | cut -c1-120)).
+Run './reef down' to stop reef services, or free the port and retry." 2
+}
+
+model_reachable() {
+  local -a curl_args=()
+  while IFS= read -r line; do [[ -n "$line" ]] && curl_args+=("$line"); done < <(models_curl_args)
+  curl -fsS ${curl_args[@]+"${curl_args[@]}"} "${BASE_URL%/}/models" >/dev/null 2>&1
+}
+
+model_remediation() {
+  cat >&2 <<EOF
+No OpenAI-compatible model backend is responding at:
+  ${BASE_URL%/}/models
+
+Fix one of the following, then rerun:
+  - Point NEMOCLAW_REEF_LLM_BASE_URL at any OpenAI-compatible endpoint
+    (vLLM / Ollama / SGLang / a remote endpoint), e.g.:
+      export NEMOCLAW_REEF_LLM_BASE_URL=http://localhost:11434/v1
+    and set NEMOCLAW_REEF_LLM_API_KEY if the endpoint needs auth.
+  - Or start a local vLLM server (NVIDIA GPU):
+      ./reef vllm
+EOF
+}
+
+cmd_up() {
+  # 1. Prerequisites that block everything else.
+  command -v python3 >/dev/null 2>&1 || fail "python3 not found. Install Python 3.10+." 2
+  local missing=()
+  for cmd in nemoclaw openshell; do
+    command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+  done
+  if (( ${#missing[@]} )); then
+    warn "missing on PATH: ${missing[*]} — sandbox features will not work."
+    warn "Run './reef setup' to install the host prerequisites."
+  fi
+
+  # 2. Model endpoint (probe the CONFIGURED URL, never a hardcoded one).
+  if ! model_reachable; then
+    model_remediation
+    exit 2
+  fi
+
+  local model_name="${NEMOCLAW_REEF_LLM_MODEL:-}"
+  if [[ -z "$model_name" ]]; then
+    model_name="$(first_model_id "$BASE_URL")" \
+      || fail "Could not auto-detect a model id from ${BASE_URL%/}/models. Set NEMOCLAW_REEF_LLM_MODEL." 2
+    say "auto-detected model: $model_name"
+  fi
+
+  # 3. Sandboxes reach a loopback-local model via host.openshell.internal
+  #    on the SAME port as the base URL (an Ollama on :11434 must not be
+  #    rewritten to :8000); a non-loopback endpoint is reused as-is.
+  local base_host base_port sandbox_endpoint
+  base_host="$(printf '%s' "$BASE_URL" | sed -E 's#^[a-zA-Z]+://##; s#/.*$##; s#:.*$##')"
+  base_port="$(printf '%s' "$BASE_URL" | sed -E 's#^[a-zA-Z]+://##; s#/.*$##' | sed -nE 's/.*:([0-9]+)$/\1/p')"
+  if [[ -z "$base_port" ]]; then
+    case "$BASE_URL" in
+      https://*) base_port=443 ;;
+      *) base_port=80 ;;
+    esac
+  fi
+  case "$base_host" in
+    127.0.0.1|localhost|::1|0.0.0.0)
+      sandbox_endpoint="http://host.openshell.internal:${base_port}/v1" ;;
+    *)
+      sandbox_endpoint="$BASE_URL" ;;
+  esac
+  sandbox_endpoint="${NEMOCLAW_REEF_NEMOCLAW_ENDPOINT_URL:-$sandbox_endpoint}"
+
+  # Everything the backend AND the sandbox-onboard step need.
+  export NEMOCLAW_REEF_LLM_BASE_URL="$BASE_URL"
+  export NEMOCLAW_REEF_LLM_MODEL="$model_name"
+  export NEMOCLAW_REEF_LLM_API_KEY="${NEMOCLAW_REEF_LLM_API_KEY:-dummy}"
+  export NEMOCLAW_REEF_NEMOCLAW_PROVIDER="${NEMOCLAW_REEF_NEMOCLAW_PROVIDER:-custom}"
+  export NEMOCLAW_REEF_NEMOCLAW_ENDPOINT_URL="$sandbox_endpoint"
+  export NEMOCLAW_REEF_NEMOCLAW_MODEL="${NEMOCLAW_REEF_NEMOCLAW_MODEL:-$model_name}"
+  export NEMOCLAW_REEF_NEMOCLAW_API_KEY="${NEMOCLAW_REEF_NEMOCLAW_API_KEY:-dummy}"
+  export NEMOCLAW_REEF_OPENCLAW_THINKING_LEVEL="${NEMOCLAW_REEF_OPENCLAW_THINKING_LEVEL:-off}"
+
+  # 4. Backend env, then sandboxes (first onboard pulls images: minutes).
+  ensure_backend_env "$ROOT_DIR"
+  if (( ${#missing[@]} == 0 )) && [[ "${REEF_SKIP_SANDBOXES:-0}" != "1" ]]; then
+    say "ensuring starter sandboxes…"
+    "$ROOT_DIR/backend/.venv/bin/python" -m nemoclaw_reef.sandbox_onboard \
+      || fail "sandbox onboarding failed — see output above. ('REEF_SKIP_SANDBOXES=1 ./reef up' skips this step.)"
+  else
+    warn "skipping sandbox onboarding (missing CLIs or REEF_SKIP_SANDBOXES=1)."
+  fi
+
+  # 5. Backend.
+  if curl -fsS "http://127.0.0.1:${BACKEND_PORT}/health" >/dev/null 2>&1; then
+    say "backend already healthy on :${BACKEND_PORT}; leaving it untouched."
+  else
+    require_port_free_or_ours "$BACKEND_PORT" "backend"
+    (cd "$ROOT_DIR/backend" && start_service "backend" "$BACKEND_PID_FILE" "$BACKEND_LOG" \
+      .venv/bin/python -m uvicorn --app-dir src nemoclaw_reef.main:app \
+        --host 0.0.0.0 --port "$BACKEND_PORT")
+    wait_for_url "http://127.0.0.1:${BACKEND_PORT}/health" 90 "backend :$BACKEND_PORT" "$BACKEND_LOG" || {
+      warn "backend did not become healthy. Last log lines:"
+      tail -80 "$BACKEND_LOG" >&2 || true
+      exit 1
+    }
+    say "backend ready: http://127.0.0.1:${BACKEND_PORT}"
+  fi
+
+  # 6. Frontend.
+  ensure_frontend_env "$ROOT_DIR"
+  if curl -fsS "http://127.0.0.1:${FRONTEND_PORT}" >/dev/null 2>&1; then
+    say "frontend already responding on :${FRONTEND_PORT}; leaving it untouched."
+  else
+    require_port_free_or_ours "$FRONTEND_PORT" "frontend"
+    (cd "$ROOT_DIR/frontend" && VITE_BACKEND="${VITE_BACKEND:-http://127.0.0.1:${BACKEND_PORT}}" \
+      start_service "frontend" "$FRONTEND_PID_FILE" "$FRONTEND_LOG" \
+      npm run dev -- --host 0.0.0.0 --port "$FRONTEND_PORT")
+    wait_for_url "http://127.0.0.1:${FRONTEND_PORT}" 90 "frontend :$FRONTEND_PORT" "$FRONTEND_LOG" || {
+      warn "frontend did not become ready. Last log lines:"
+      tail -80 "$FRONTEND_LOG" >&2 || true
+      exit 1
+    }
+    say "frontend ready: http://127.0.0.1:${FRONTEND_PORT}"
+  fi
+
+  say ""
+  say "NemoClaw Reef is up:"
+  say "  Model:    ${BASE_URL%/} ($model_name)"
+  say "  Backend:  http://127.0.0.1:${BACKEND_PORT}"
+  say "  Frontend: http://127.0.0.1:${FRONTEND_PORT}"
+  say ""
+  say "'./reef status' to inspect, './reef down' to stop."
+}
+
+cmd_down() {
+  local all=0
+  if [[ "${1:-}" == "--all" ]]; then all=1; fi
+  stop_service "frontend" "$FRONTEND_PID_FILE" "$FRONTEND_PORT" 'vite|npm' || true
+  stop_service "backend" "$BACKEND_PID_FILE" "$BACKEND_PORT" 'uvicorn.*nemoclaw_reef' || true
+  if (( all )); then
+    stop_service "vllm" "$VLLM_PID_FILE" "$VLLM_PORT" 'vllm' || true
+  else
+    say "vllm: left running (use './reef down --all' to stop it too)"
+  fi
+}
+
+_tier_status() {
+  local name="$1" port="$2" health_url="$3" pid_file="$4"
+  local pid="" state="DOWN" detail=""
+  [[ -f "$pid_file" ]] && pid="$(cat "$pid_file" 2>/dev/null || true)"
+  if curl -fsS "$health_url" >/dev/null 2>&1; then
+    state="UP"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then detail="pid $pid"; fi
+  else
+    local holder
+    holder="$(port_listener_pid "$port")"
+    if [[ -n "$holder" ]]; then
+      state="PORT BUSY"
+      detail="pid $holder ($(proc_cmdline "$holder" | cut -c1-60))"
+    fi
+  fi
+  printf '  %-10s :%-5s %-9s %s\n' "$name" "$port" "$state" "$detail"
+  [[ "$state" == "UP" ]]
+}
+
+cmd_status() {
+  local ok=0
+  say "services:"
+  _tier_status "vllm" "$VLLM_PORT" "http://127.0.0.1:${VLLM_PORT}/v1/models" "$VLLM_PID_FILE" || true
+  _tier_status "backend" "$BACKEND_PORT" "http://127.0.0.1:${BACKEND_PORT}/health" "$BACKEND_PID_FILE" || ok=1
+  _tier_status "frontend" "$FRONTEND_PORT" "http://127.0.0.1:${FRONTEND_PORT}" "$FRONTEND_PID_FILE" || ok=1
+
+  if model_reachable; then
+    say "model:      ${BASE_URL%/} ($(first_model_id "$BASE_URL" 2>/dev/null || echo '?'))"
+  else
+    say "model:      UNREACHABLE at ${BASE_URL%/}/models"
+    ok=1
+  fi
+
+  if command -v nemoclaw >/dev/null 2>&1; then
+    say "sandboxes:"
+    nemoclaw status --json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    print("  (could not read nemoclaw status)")
+    raise SystemExit(0)
+sandboxes = data.get("sandboxes") or []
+if not sandboxes:
+    print("  none — run ./reef up to onboard the starters")
+for sb in sandboxes:
+    name = sb.get("name", "?")
+    phase = sb.get("phase") or ("live" if sb else "unknown")
+    print(f"  {name:32s} {phase}")
+' || true
+  else
+    say "sandboxes:  nemoclaw CLI not installed (./reef setup)"
+  fi
+  return "$ok"
+}
+
+cmd_check() {
+  local problems=0
+  say "== commands"
+  for cmd in git python3 curl docker node npm nemoclaw openshell openclaw; do
+    if command -v "$cmd" >/dev/null 2>&1; then
+      printf '  %-10s %s\n' "$cmd" "$(command -v "$cmd")"
+    else
+      printf '  %-10s NOT FOUND\n' "$cmd"
+      case "$cmd" in
+        node|npm|nemoclaw|openshell|openclaw) problems=1 ;;
+      esac
+    fi
+  done
+  if use_node; then
+    say "  node version $(node --version) (>=22 OK)"
+  else
+    say "  node >= 22 unavailable — run ./reef setup"
+    problems=1
+  fi
+
+  say "== docker"
+  if docker info >/dev/null 2>&1; then
+    say "  usable"
+  else
+    say "  NOT usable — sudo usermod -aG docker \$USER, then re-login"
+    problems=1
+  fi
+
+  say "== network (install + sandbox-image channels)"
+  local url
+  for url in https://github.com https://registry.npmjs.org https://pypi.org \
+             https://ghcr.io https://www.nvidia.com; do
+    # Reachability only — some registries answer HEAD / with 4xx, so no -f.
+    if curl -sSI --max-time 8 -o /dev/null "$url" 2>/dev/null; then
+      printf '  %-28s ok\n' "$url"
+    else
+      printf '  %-28s UNREACHABLE\n' "$url"
+      problems=1
+    fi
+  done
+
+  say "== model endpoint"
+  if model_reachable; then
+    say "  ${BASE_URL%/}/models ok ($(first_model_id "$BASE_URL" 2>/dev/null || echo '?'))"
+  else
+    say "  ${BASE_URL%/}/models unreachable"
+    say "  (set NEMOCLAW_REEF_LLM_BASE_URL, or start a local model with ./reef vllm)"
+    problems=1
+  fi
+
+  say "== ports"
+  local port pid
+  for port in "$VLLM_PORT" "$BACKEND_PORT" "$FRONTEND_PORT"; do
+    pid="$(port_listener_pid "$port")"
+    if [[ -n "$pid" ]]; then
+      printf '  :%-5s held by pid %s (%s)\n' "$port" "$pid" "$(proc_cmdline "$pid" | cut -c1-60)"
+    else
+      printf '  :%-5s free\n' "$port"
+    fi
+  done
+
+  if (( problems )); then
+    say ""
+    say "check found problems — see above."
+    return 1
+  fi
+  say ""
+  say "all checks passed."
+}
+
+case "${1:-}" in
+  setup)  shift; exec bash "$ROOT_DIR/scripts/bootstrap.sh" "$@" ;;
+  vllm)   shift; exec bash "$ROOT_DIR/scripts/launch_vllm.sh" "$@" ;;
+  check)  shift; cmd_check "$@" ;;
+  up)     shift; cmd_up "$@" ;;
+  down)   shift; cmd_down "$@" ;;
+  status) shift; cmd_status "$@" ;;
+  -h|--help|help|"") usage; [[ "${1:-}" == "" ]] && exit 64 || exit 0 ;;
+  *) usage >&2; exit 64 ;;
+esac
