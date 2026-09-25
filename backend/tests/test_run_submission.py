@@ -56,10 +56,10 @@ def test_concurrent_submits_register_one_run(monkeypatch) -> None:
 
 
 def test_unassigned_lobster_code_action_is_blocked(monkeypatch) -> None:
-    async def exploding_run_openclaw(*args, **kwargs):  # pragma: no cover
-        raise AssertionError("run_openclaw must not be called when unassigned")
+    async def exploding_run_agent_turn(*args, **kwargs):  # pragma: no cover
+        raise AssertionError("run_agent_turn must not be called when unassigned")
 
-    monkeypatch.setattr(agent_base, "run_openclaw", exploding_run_openclaw)
+    monkeypatch.setattr(agent_base, "run_agent_turn", exploding_run_agent_turn)
 
     agent = object.__new__(agent_base.Agent)
     agent.name = "Snips"

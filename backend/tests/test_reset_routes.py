@@ -111,13 +111,13 @@ def test_reset_booth_clears_live_sandboxes_and_reports_failures(
     client, fake_app_state, monkeypatch
 ) -> None:
     _, _, _ = fake_app_state
-    _patch_live_sandboxes(monkeypatch, ["nemoclaw-snips", "nemoclaw-pearl"])
+    _patch_live_sandboxes(monkeypatch, ["shell-snips", "shell-pearl"])
 
     cleared: list[str] = []
 
     async def fake_clear_state(name, timeout_seconds=60):
         cleared.append(name)
-        if name == "nemoclaw-pearl":
+        if name == "shell-pearl":
             return {"ok": False, "error": "wipe failed"}
         return {"ok": True}
 
@@ -131,13 +131,13 @@ def test_reset_booth_clears_live_sandboxes_and_reports_failures(
 
     assert response.status_code == 200
     body = response.json()
-    assert sorted(cleared) == ["nemoclaw-pearl", "nemoclaw-snips"]
+    assert sorted(cleared) == ["shell-pearl", "shell-snips"]
     assert body["ok"] is False
     assert any("wipe failed" in error for error in body["errors"])
 
 
 def test_reset_factory_schedules_background_rebuilds(client, fake_app_state, monkeypatch) -> None:
-    _patch_live_sandboxes(monkeypatch, ["nemoclaw-snips"])
+    _patch_live_sandboxes(monkeypatch, ["shell-snips"])
 
     async def fake_clear_state(name, timeout_seconds=60):
         return {"ok": True}
@@ -163,14 +163,14 @@ def test_reset_factory_schedules_background_rebuilds(client, fake_app_state, mon
     assert response.status_code == 200
     body = response.json()
     assert body["factory_reset"]["status"] == "started"
-    assert body["factory_reset"]["sandboxes"] == ["nemoclaw-snips"]
+    assert body["factory_reset"]["sandboxes"] == ["shell-snips"]
     # Factory scope still clears pending rules up front (a sandbox can be
     # excluded from the rebuild list, and the rebuild's own clear is later).
     assert body["results"]["pending_rule_clears"] == [{"ok": True}]
     # TestClient runs background tasks before returning control; the route
     # claims every target before scheduling.
-    assert rebuilt == [(["nemoclaw-snips"], True)]
-    assert reset_service.policy_reset_in_progress("nemoclaw-snips") is False
+    assert rebuilt == [(["shell-snips"], True)]
+    assert reset_service.policy_reset_in_progress("shell-snips") is False
 
 
 def test_reset_rejects_unknown_scope(client, fake_app_state) -> None:
@@ -182,7 +182,7 @@ def test_factory_reset_endpoint_guards(client, fake_app_state, monkeypatch) -> N
     orch, _, _ = fake_app_state
 
     async def fake_status():
-        return {"available": True, "sandboxes": [{"name": "nemoclaw-snips"}]}
+        return {"available": True, "sandboxes": [{"name": "shell-snips"}]}
 
     monkeypatch.setattr(sandboxes_route, "get_nemoclaw_status", fake_status)
 
@@ -196,25 +196,25 @@ def test_factory_reset_endpoint_guards(client, fake_app_state, monkeypatch) -> N
     monkeypatch.setattr(reset_service, "factory_reset_sandbox_policies", fake_reset)
 
     # 409: active run.
-    orch.run_statuses = {"nemoclaw-snips": {"running": True}}
-    response = client.post("/sandboxes/nemoclaw-snips/policies/factory-reset")
+    orch.run_statuses = {"shell-snips": {"running": True}}
+    response = client.post("/sandboxes/shell-snips/policies/factory-reset")
     assert response.status_code == 409
 
     # 409: not live.
     orch.run_statuses = {}
-    response = client.post("/sandboxes/nemoclaw-clawdia/policies/factory-reset")
+    response = client.post("/sandboxes/shell-clawdia/policies/factory-reset")
     assert response.status_code == 409
 
     # 409: already in flight.
-    assert reset_service.try_claim_policy_reset("nemoclaw-snips") is True
+    assert reset_service.try_claim_policy_reset("shell-snips") is True
     try:
-        response = client.post("/sandboxes/nemoclaw-snips/policies/factory-reset")
+        response = client.post("/sandboxes/shell-snips/policies/factory-reset")
         assert response.status_code == 409
     finally:
-        reset_service._policy_resets_in_flight.pop("nemoclaw-snips", None)
+        reset_service._policy_resets_in_flight.pop("shell-snips", None)
 
     # 200: started, background task ran with the claim held.
-    response = client.post("/sandboxes/nemoclaw-snips/policies/factory-reset")
+    response = client.post("/sandboxes/shell-snips/policies/factory-reset")
     assert response.status_code == 200
     assert response.json()["status"] == "started"
-    assert started == ["nemoclaw-snips"]
+    assert started == ["shell-snips"]

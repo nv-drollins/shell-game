@@ -75,27 +75,30 @@ class Settings(BaseSettings):
     # NemoClaw/OpenShell host layout; override for local-dev environments.
     sandbox_workspaces_dir: str = "/sandbox/workspaces"
     sandbox_runs_dir: str = "/sandbox/runs"
-    # OpenClaw turn timeout for NemoClaw relay runs. Match OpenClaw's CLI
-    # default and leave enough room for first-token stalls on slower hosts.
-    openclaw_turn_timeout_seconds: int = 600
-    # Keep demo relay turns compatible with local vLLM routes. Some routes
-    # only advertise `off`; hosts can opt into deeper thinking explicitly.
-    openclaw_thinking_level: str = "off"
-    # Profile preparation installs/filters skills before a turn starts.
-    openclaw_profile_timeout_seconds: int = 120
-    # Limit concurrent OpenClaw team runs across all sandboxes. Modest hosts
-    # are most reliable at 1; higher-throughput backends can raise this.
-    sandbox_max_concurrent_openclaw_runs: int = 1
+    # Hermes agent turn timeout for NemoClaw relay runs (seconds). Leaves
+    # room for first-token stalls on a busy Spark.
+    hermes_turn_timeout_seconds: int = 600
+    # Per-agent Hermes profile setup (config, SOUL.md, skills) before a turn.
+    hermes_profile_timeout_seconds: int = 120
+    # Hermes tool-calling iterations allowed per turn (agent.max_turns).
+    hermes_max_turns: int = 40
+    # Hermes toolsets enabled for sandbox turns (`hermes chat -t ...`).
+    # terminal/file/code_execution do the work; skills lets an agent read the
+    # skills pinned to its profile. Web/browser toolsets need API keys.
+    hermes_toolsets: str = "terminal,file,code_execution,skills"
+    # chat_template_kwargs sent with every sandbox model request. Reasoning
+    # models (Nemotron, Qwen3.6) otherwise spend turns thinking and can end a
+    # tool loop with an empty answer. Env value is JSON.
+    hermes_chat_template_kwargs: Annotated[dict[str, Any], NoDecode] = {
+        "enable_thinking": False,
+        "force_nonempty_content": True,
+    }
+    # Limit concurrent team runs across all sandboxes. Modest hosts are most
+    # reliable at 1; higher-throughput backends can raise this.
+    sandbox_max_concurrent_runs: int = 1
     # Keep the reef map focused on configured app workspaces. Live-only
     # NemoClaw sandboxes can exist on the host without appearing in the UI.
     show_unregistered_live_sandboxes: bool = False
-
-    # Optional Hermes runner for crab agents. The command is executed inside
-    # the OpenShell sandbox with HERMES_TASK, HERMES_AGENT_NAME, HERMES_ROLE,
-    # and HERMES_PERSONALITY in the environment. Leave empty to surface an
-    # honest hermes_not_configured diagnostic.
-    hermes_command: str = ""
-    hermes_timeout_seconds: int = 300
 
     # Extra directories searched by integrations._which() when nemoclaw /
     # openshell aren't on PATH. Add host-specific locations via
@@ -149,7 +152,7 @@ class Settings(BaseSettings):
             return []
         return json.loads(text)
 
-    @field_validator("llm_extra_body", mode="before")
+    @field_validator("llm_extra_body", "hermes_chat_template_kwargs", mode="before")
     @classmethod
     def parse_extra_body(cls, value: Any) -> Any:
         if not isinstance(value, str):
@@ -158,15 +161,6 @@ class Settings(BaseSettings):
         if not text:
             return {}
         return json.loads(text)
-
-    @field_validator("openclaw_thinking_level", mode="before")
-    @classmethod
-    def normalize_openclaw_thinking_level(cls, value: Any) -> str:
-        allowed = {"off", "minimal", "low", "medium", "high", "xhigh", "adaptive", "max"}
-        if not isinstance(value, str):
-            return "off"
-        normalized = value.strip().lower()
-        return normalized if normalized in allowed else "off"
 
     model_config = {
         "env_prefix": NEW_ENV_PREFIX,

@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
 
-from nemoclaw_reef.claw_config import SANDBOX_WORKSPACES, SandboxWorkspace
+from nemoclaw_reef.claw_config import SANDBOX_PREFIX, SANDBOX_WORKSPACES, SandboxWorkspace
 from nemoclaw_reef.config import settings
 from nemoclaw_reef.infra.app_state import app_state
 from nemoclaw_reef.models import (
@@ -32,7 +32,7 @@ from nemoclaw_reef.integrations.nemoclaw_cli import (
     decide_network_rule,
     get_nemoclaw_status,
     get_network_rules,
-    get_openclaw_approvals,
+    get_hermes_approvals,
     get_policy_presets,
     get_web_search_status,
     list_task_artifacts,
@@ -65,12 +65,12 @@ def _slugify_label(value: str) -> str:
 
 
 def _display_name_from_sandbox_name(sandbox_name: str) -> str:
-    raw = sandbox_name.removeprefix("nemoclaw-").replace("-", " ").replace("_", " ")
+    raw = sandbox_name.removeprefix(SANDBOX_PREFIX).removeprefix("nemoclaw-").replace("-", " ").replace("_", " ")
     return raw.title() or sandbox_name
 
 
 def _live_workspace_for_sandbox(sandbox_name: str) -> SandboxWorkspace:
-    slug = _slugify_label(sandbox_name.removeprefix("nemoclaw-"))
+    slug = _slugify_label(sandbox_name.removeprefix(SANDBOX_PREFIX).removeprefix("nemoclaw-"))
     return SandboxWorkspace(
         name=sandbox_name,
         home_room=f"sandbox_live_{slug}",
@@ -227,8 +227,8 @@ def _next_sandbox_name(
 ) -> str:
     if requested_name:
         cleaned = requested_name.strip()
-        if not cleaned.startswith("nemoclaw-"):
-            cleaned = f"nemoclaw-{cleaned}"
+        if not cleaned.startswith(SANDBOX_PREFIX):
+            cleaned = f"{SANDBOX_PREFIX}{cleaned}"
         cleaned = cleaned.lower().replace("_", "-")
         if len(cleaned) > _MAX_SANDBOX_NAME:
             raise HTTPException(status_code=400, detail=f"sandbox_name must be <= {_MAX_SANDBOX_NAME} chars (nemoclaw limit)")
@@ -238,7 +238,7 @@ def _next_sandbox_name(
             raise HTTPException(status_code=409, detail=f"Sandbox {cleaned} already exists")
         return cleaned
 
-    base = f"nemoclaw-{_slugify_label(display_name)}"[:_MAX_SANDBOX_NAME].rstrip("-")
+    base = f"{SANDBOX_PREFIX}{_slugify_label(display_name)}"[:_MAX_SANDBOX_NAME].rstrip("-")
     name = base
     suffix = 2
     while name in reserved:
@@ -369,7 +369,7 @@ async def create_sandbox(
         requested_name=req.sandbox_name,
         reserved=reserved,
     )
-    home_room = f"sandbox_custom_{_slugify_label(sandbox_name.removeprefix('nemoclaw-'))}"
+    home_room = f"sandbox_custom_{_slugify_label(sandbox_name.removeprefix(SANDBOX_PREFIX))}"
 
     await store.add_sandbox_workspace(
         sandbox_name=sandbox_name,
@@ -618,7 +618,7 @@ async def update_sandbox_policy(sandbox_name: str, req: SandboxPolicyRequest) ->
 
 @router.get("/approvals")
 async def list_approvals(sandbox_name: str | None = None) -> dict[str, object]:
-    return await get_openclaw_approvals(sandbox_name)
+    return await get_hermes_approvals(sandbox_name)
 
 
 @router.get("/sandboxes/{sandbox_name}/network-rules")

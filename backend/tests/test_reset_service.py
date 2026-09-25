@@ -75,33 +75,51 @@ def test_rebuild_rejects_unsafe_names_without_spawning(monkeypatch) -> None:
     assert result["ok"] is False
 
 
-def test_web_search_provider_rebuild_uses_wrapper(monkeypatch) -> None:
-    """Regression: set_web_search_provider(rebuild_sandbox=True) rebuilds once."""
+def test_web_search_provider_is_not_applicable_to_hermes(monkeypatch) -> None:
+    """Hermes sandboxes have no OpenClaw web_search provider: never rebuild."""
     rebuilds: list[str] = []
 
-    async def fake_rebuild(sandbox_name, *, timeout_seconds=900):
+    async def fake_rebuild(sandbox_name, *, timeout_seconds=900):  # pragma: no cover
         rebuilds.append(sandbox_name)
-        return {"ok": True, "sandbox_name": sandbox_name, "timed_out": False, "output": "", "error": None}
+        return {"ok": True}
+
+    monkeypatch.setattr(nemoclaw, "rebuild_nemoclaw_sandbox", fake_rebuild)
+    result = asyncio.run(
+        nemoclaw.set_web_search_provider("demo-sandbox", provider="duckduckgo", rebuild_sandbox=True)
+    )
+    assert rebuilds == []
+    assert result["ok"] is False
+    assert "Hermes" in result["error"]
+
+
+def test_onboard_creates_hermes_sandbox(monkeypatch) -> None:
+    """Every reef sandbox is onboarded with the Hermes agent runtime."""
+    calls: list[tuple[tuple, dict]] = []
 
     async def fake_run_capture(*args, **kwargs):
+        calls.append((args, kwargs))
         return _ok_run()
 
-    async def fake_status(sandbox_name):
+    async def fake_route(_cmd):
         return {}
+
+    async def ok(*_a, **_k):
+        return {"ok": True}
 
     monkeypatch.setattr(nemoclaw, "_which", lambda command: f"/bin/{command}")
     monkeypatch.setattr(nemoclaw, "run_capture", fake_run_capture)
-    monkeypatch.setattr(nemoclaw, "rebuild_nemoclaw_sandbox", fake_rebuild)
-    monkeypatch.setattr(nemoclaw, "get_web_search_status", fake_status)
+    monkeypatch.setattr(nemoclaw, "_get_active_inference_route", fake_route)
+    monkeypatch.setattr(nemoclaw, "set_policy_preset", ok)
+    monkeypatch.setattr(nemoclaw, "set_gateway_inference", ok)
+    monkeypatch.setattr(nemoclaw, "ensure_compatible_endpoint_provider", ok)
+    monkeypatch.delenv("NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG", raising=False)
 
-    result = asyncio.run(
-        nemoclaw.set_web_search_provider(
-            "demo-sandbox", provider="duckduckgo", rebuild_sandbox=True
-        )
-    )
-
-    assert rebuilds == ["demo-sandbox"]
+    result = asyncio.run(nemoclaw.create_nemoclaw_sandbox("shell-snips"))
     assert result["ok"] is True
+    args, kwargs = calls[0]
+    assert args[:2] == ("/bin/nemoclaw", "onboard")
+    assert "--agent" in args and args[args.index("--agent") + 1] == "hermes"
+    assert kwargs["env"]["NEMOCLAW_AGENT"] == "hermes"
 
 
 def test_gateway_inference_set_is_gateway_level(monkeypatch) -> None:

@@ -6,19 +6,19 @@ assignment:
 
 1. The agent's in-reef LLM calls (think ticks, idle chat) use a dedicated
    ``LLMClient`` pointed at that endpoint.
-2. Its OpenClaw profile inside the NemoClaw sandbox is pinned to the same
-   model. Remote (non-loopback) models are registered as an extra OpenClaw
-   provider in the sandbox's ``openclaw.json`` and a scoped OpenShell egress
-   preset is applied so the sandbox may reach exactly that host:port.
+2. Its Hermes profile inside the NemoClaw sandbox is pinned to the same
+   model: the profile's ``config.yaml`` gets a ``providers.reef-<id>`` entry
+   and ``model.provider: custom:reef-<id>`` (see integrations/hermes_cli.py).
+   Remote (non-loopback) models also get a scoped OpenShell egress preset so
+   the sandbox may reach exactly that host:port.
 
-Entries with ``"sandbox": "inference"`` reuse the gateway's managed
-``inference.local`` route (the host-local default model) instead.
+Entries with ``"sandbox": "inference"`` point the Hermes provider at the
+gateway's managed ``https://inference.local/v1`` route (the head model).
 """
 
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 import os
@@ -75,17 +75,24 @@ class RosterEntry:
         return u.port or (443 if u.scheme == "https" else 80)
 
     @property
-    def provider_id(self) -> str:
-        return "inference" if self.uses_gateway_route else f"reef-{self.id}"
+    def hermes_provider_name(self) -> str:
+        return f"reef-{self.id}"
 
     @property
-    def openclaw_model_ref(self) -> str:
-        return f"{self.provider_id}/{self.model}"
+    def model_ref(self) -> str:
+        return f"{self.hermes_provider_name}/{self.model}"
+
+    @property
+    def sandbox_base_url(self) -> str:
+        """URL the sandbox (not the backend) uses to reach this model."""
+        if self.uses_gateway_route:
+            return "https://inference.local/v1"
+        return self.base_url if self.base_url.endswith("/v1") else f"{self.base_url}/v1"
 
     def to_public(self) -> dict[str, Any]:
         d = asdict(self)
         d.pop("api_key", None)
-        d["openclaw_model"] = self.openclaw_model_ref
+        d["model_ref"] = self.model_ref
         return d
 
 
@@ -194,30 +201,41 @@ class ClusterRoster:
         }
 
     # ------------------------------------------------------- sandbox wiring
-    async def ensure_sandbox_model(self, sandbox_name: str, entry: RosterEntry) -> dict[str, Any]:
-        """Make ``entry`` usable by OpenClaw inside ``sandbox_name``.
+    def hermes_provider(self, entry: RosterEntry) -> dict[str, Any]:
+        """Hermes ``providers`` block for ``entry`` (used by hermes_cli)."""
+        from nemoclaw_reef.integrations.hermes_cli import provider_block
 
-        Gateway-route entries need nothing. Direct entries get (a) a scoped
-        egress preset for host:port and (b) an OpenClaw provider block.
-        Idempotent; results cached per sandbox for the backend's lifetime
-        (a policy factory-reset rebuild clears the cache via ``forget``).
+        return provider_block(
+            name=entry.hermes_provider_name,
+            base_url=entry.sandbox_base_url,
+            model=entry.model,
+            api_key=entry.api_key or "dummy",
+            chat_template_kwargs=settings.hermes_chat_template_kwargs,
+        )
+
+    async def ensure_sandbox_model(self, sandbox_name: str, entry: RosterEntry) -> dict[str, Any]:
+        """Make ``entry`` reachable from ``sandbox_name``.
+
+        Gateway-route entries need nothing. Direct entries get a scoped egress
+        preset for exactly host:port (GET /v1/models, POST
+        /v1/chat/completions). The Hermes provider itself is written into the
+        agent's profile on every turn by ``hermes_cli.ensure_hermes_profile``.
+        Idempotent; cached per sandbox for the backend's lifetime (a policy
+        factory-reset rebuild clears the cache via ``forget``).
         """
         if entry.uses_gateway_route:
-            return {"ok": True, "model": entry.openclaw_model_ref, "cached": True}
+            return {"ok": True, "model": entry.model_ref, "cached": True}
         if not _SAFE_SANDBOX.match(sandbox_name):
             return {"ok": False, "error": "invalid sandbox name"}
         lock = self._sandbox_locks.setdefault(sandbox_name, asyncio.Lock())
         async with lock:
             if entry.id in self._sandbox_ready.get(sandbox_name, set()):
-                return {"ok": True, "model": entry.openclaw_model_ref, "cached": True}
+                return {"ok": True, "model": entry.model_ref, "cached": True}
             policy = await self._ensure_policy(sandbox_name, entry)
             if not policy.get("ok"):
                 return policy
-            provider = await self._ensure_provider(sandbox_name, entry)
-            if not provider.get("ok"):
-                return provider
             self._sandbox_ready.setdefault(sandbox_name, set()).add(entry.id)
-            return {"ok": True, "model": entry.openclaw_model_ref, "cached": False}
+            return {"ok": True, "model": entry.model_ref, "cached": False}
 
     def forget(self, sandbox_name: str) -> None:
         self._sandbox_ready.pop(sandbox_name, None)
@@ -248,12 +266,13 @@ class ClusterRoster:
             "        rules:\n"
             "          - allow: { method: GET, path: \"/v1/models\" }\n"
             "          - allow: { method: POST, path: \"/v1/chat/completions\" }\n"
+            # Hermes runs from /opt/hermes/.venv, whose python3 resolves to
+            # /usr/bin/python3.13 — OpenShell matches the real executable.
             "    binaries:\n"
-            "      - { path: /usr/local/bin/openclaw }\n"
-            "      - { path: /usr/local/bin/node }\n"
-            "      - { path: /usr/bin/node }\n"
-            "      - { path: /usr/bin/curl }\n"
+            "      - { path: /usr/bin/python3.13 }\n"
+            "      - { path: /opt/hermes/.venv/bin/python3 }\n"
             "      - { path: /usr/bin/python3 }\n"
+            "      - { path: /usr/bin/curl }\n"
         )
         fd, path = tempfile.mkstemp(prefix=f"{preset}-", suffix=".yaml")
         try:
@@ -272,58 +291,6 @@ class ClusterRoster:
         if rc != 0:
             return {"ok": False, "error": f"policy-add {preset} failed: {out[-400:]}"}
         logger.info("Applied egress preset %s to %s (%s:%s)", preset, sandbox_name, host, entry.port)
-        return {"ok": True}
-
-    async def _ensure_provider(self, sandbox_name: str, entry: RosterEntry) -> dict[str, Any]:
-        openshell = shutil.which("openshell")
-        if not openshell:
-            return {"ok": False, "error": "openshell CLI not found"}
-        block = {
-            "baseUrl": entry.base_url if entry.base_url.endswith("/v1") else f"{entry.base_url}/v1",
-            "apiKey": entry.api_key or "dummy",
-            "api": "openai-completions",
-            "timeoutSeconds": 600,
-            "models": [{
-                "id": entry.model,
-                "name": entry.openclaw_model_ref,
-                "reasoning": False,
-                "input": ["text"],
-                "compat": {"supportsStore": False},
-                "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-                "contextWindow": entry.context_window,
-                "maxTokens": 4096,
-            }],
-        }
-        payload = base64.b64encode(
-            json.dumps({"id": entry.provider_id, "block": block, "ref": entry.openclaw_model_ref}).encode()
-        ).decode()
-        # Single line, double quotes only (openshell exec rejects newlines).
-        # Also pins per-model params: reasoning models (Nemotron) otherwise
-        # spend turns thinking and can end a tool loop with an empty answer
-        # ("non_deliverable_terminal_turn"). Mirrors OpenClaw's bundled
-        # NVIDIA default: enable_thinking false + force_nonempty_content.
-        patch_py = (
-            "import base64,json,sys;"
-            "a=json.loads(base64.b64decode(sys.argv[1]));"
-            "p=\"/sandbox/.openclaw/openclaw.json\";"
-            "c=json.load(open(p));"
-            "old=json.dumps(c,sort_keys=True);"
-            "pv=c.setdefault(\"models\",{}).setdefault(\"providers\",{});"
-            "pv[a[\"id\"]]=a[\"block\"];"
-            "dm=c.setdefault(\"agents\",{}).setdefault(\"defaults\",{}).setdefault(\"models\",{});"
-            "e=dm.setdefault(a[\"ref\"],{});"
-            "e.setdefault(\"params\",{})[\"chat_template_kwargs\"]={\"enable_thinking\":False,\"force_nonempty_content\":True};"
-            "same=json.dumps(c,sort_keys=True)==old;"
-            "same or open(p,\"w\").write(json.dumps(c,indent=2)+chr(10));"
-            "print(\"PROVIDER\",\"same\" if same else \"written\",a[\"id\"])"
-        )
-        rc, out = await _run(
-            openshell, "sandbox", "exec", "--name", sandbox_name, "--no-tty",
-            "--timeout", "30", "--", "python3", "-c", patch_py, payload,
-            timeout=60,
-        )
-        if rc != 0 or "PROVIDER" not in out:
-            return {"ok": False, "error": f"provider patch failed: {out[-400:]}"}
         return {"ok": True}
 
     # ------------------------------------------------------------ telemetry

@@ -14,99 +14,65 @@ from nemoclaw_reef.integrations.nemoclaw_cli import (
     _parse_policy_list,
     _redact_sensitive,
 )
-from nemoclaw_reef.integrations.openclaw_cli import _parse_openclaw_result, _parse_skill_status
+from nemoclaw_reef.integrations.hermes_cli import (
+    format_hermes_message,
+    looks_like_stalled_turn,
+    profile_id_for,
+    provider_block,
+)
 
 
-def test_openclaw_timeout_preserves_partial_output() -> None:
-    payload = {
-        "result": {
-            "meta": {
-                "timedOut": True,
-                "promptError": "request timed out | request timed out",
-                "finalAssistantVisibleText": "I started the GTM outline.",
-            }
-        }
-    }
-
-    result = _parse_openclaw_result(json.dumps(payload))
-
-    assert result.failed is True
-    assert result.mode == "timeout"
-    assert result.output == "request timed out | request timed out"
-    assert result.diagnostics["timed_out"] is True
-    assert result.diagnostics["partial_output"] == "I started the GTM outline."
+def test_profile_ids_are_valid_hermes_profile_names() -> None:
+    assert profile_id_for("snips-code") == "snips-code"
+    assert profile_id_for("Captain Claw Lead") == "captain-claw-lead"
+    assert profile_id_for("--weird__") == "weird"
+    assert len(profile_id_for("x" * 200)) == 64
 
 
-def test_openclaw_timeout_payload_text_is_timeout_failure() -> None:
-    payload = {
-        "status": "ok",
-        "result": {
-            "payloads": [
-                {
-                    "text": (
-                        "Request timed out before a response was generated. "
-                        "Please try again, or increase `agents.defaults.timeoutSeconds` in your config."
-                    )
-                }
-            ],
-            "meta": {
-                "aborted": True,
-            },
-        },
-    }
-
-    result = _parse_openclaw_result(json.dumps(payload))
-
-    assert result.failed is True
-    assert result.mode == "timeout"
-    assert str(result.output).startswith("Request timed out")
-    assert result.diagnostics["timed_out"] is True
-    assert result.diagnostics["failure_kind"] == "timeout"
-    assert result.diagnostics["partial_output"].startswith("Request timed out")
-
-
-def test_openclaw_missing_brave_key_is_credential_failure() -> None:
-    payload = {
-        "result": {
-            "meta": {
-                "toolMetas": [
-                    {
-                        "name": "web_search",
-                        "error": "missing_brave_api_key",
-                    }
-                ]
-            }
-        }
-    }
-
-    result = _parse_openclaw_result(json.dumps(payload))
-
-    assert result.failed is False
-    assert result.diagnostics["failure_kind"] == "credential_missing"
-    assert result.diagnostics["tool_errors"][0]["error"] == "missing_brave_api_key"
-
-
-def test_skill_status_splits_ready_setup_and_missing() -> None:
-    status = _parse_skill_status(
-        requested=["summarize", "skill-creator", "missing-skill"],
-        skills_raw="\n".join(
-            [
-                "summarize — needs setup",
-                "skill-creator — ready",
-            ]
-        ),
-        install_status_raw="\n".join(
-            [
-                "INSTALL OK summarize",
-                "INSTALL FAIL missing-skill",
-            ]
-        ),
+def test_provider_block_normalizes_v1_and_carries_template_kwargs() -> None:
+    block = provider_block(
+        name="reef-nemotron",
+        base_url="http://10.0.0.2:8000",
+        model="nemotron-3.5-lightning",
+        chat_template_kwargs={"enable_thinking": False},
+    )
+    assert block["api"] == "http://10.0.0.2:8000/v1"
+    assert block["default_model"] == "nemotron-3.5-lightning"
+    assert block["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert provider_block(name="p", base_url="https://inference.local/v1/", model="m")["api"] == (
+        "https://inference.local/v1"
     )
 
-    assert status["ready"] == ["skill-creator"]
-    assert status["needs_setup"] == ["summarize"]
-    assert status["missing"] == ["missing-skill"]
-    assert status["install_failed"] == ["missing-skill"]
+
+def test_hermes_message_is_single_line_and_carries_relay_context() -> None:
+    msg = format_hermes_message(
+        "Write fib.py\nand run it",
+        profile_id="snips-code",
+        sandbox_name="shell-snips",
+        working_dir="/sandbox/runs/r1/snips-code",
+        display_name="Snips",
+        role_label="coder",
+        prior_turns=[{"name": "Clawdia", "role": "researcher", "output": "3 facts"}],
+    )
+    assert "\n" not in msg
+    assert "Snips" in msg and "/sandbox/runs/r1/snips-code" in msg
+    assert "Clawdia (researcher)" in msg and "3 facts" in msg
+    assert msg.endswith("Write fib.py and run it")
+
+
+def test_stall_detection_nudges_only_real_stalls() -> None:
+    ok = {"success": True, "session_id": "s", "output": "Done. Output: 0 1 1 2 3"}
+    stalled = {"success": True, "session_id": "s", "output": "Let me create the file now:"}
+    empty = {"success": False, "session_id": "s", "failure_kind": "hermes_failed",
+             "output": "Hermes ended the turn without a final answer."}
+    denied = {"success": False, "session_id": "s", "failure_kind": "policy_denied",
+              "output": "HTTP 403 policy_denied"}
+    no_session = {"success": True, "output": ""}
+    assert not looks_like_stalled_turn(ok)
+    assert looks_like_stalled_turn(stalled)
+    assert looks_like_stalled_turn(empty)
+    assert not looks_like_stalled_turn(denied)
+    assert not looks_like_stalled_turn(no_session)
 
 
 def test_policy_list_parser_handles_enabled_and_disabled() -> None:

@@ -1,4 +1,4 @@
-"""OpenClaw profile and NemoClaw workspace configuration."""
+"""Agent (Hermes profile) identities and NemoClaw workspace configuration."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 
 @dataclass(frozen=True)
 class ClawIdentity:
-    """Runtime identity for one visible lobster/OpenClaw profile."""
+    """Runtime identity for one visible agent; claw_id names its Hermes profile."""
 
     name: str
     claw_id: str
@@ -64,16 +64,21 @@ CLAW_IDENTITIES: dict[str, ClawIdentity] = {
 # Dynamic workspaces are stored in SQLite and merged with these defaults at
 # runtime. Internal names are machine-agnostic; every new demo device must
 # create its own live NemoClaw/OpenShell sandboxes with these names.
+#
+# Shell Game uses its own "shell-" names (not Claw & Order's "nemoclaw-") so
+# both demos can stay installed on one head: they share the host's single
+# OpenShell gateway, and distinct names keep their sandboxes apart.
+SANDBOX_PREFIX = "shell-"
 SANDBOX_WORKSPACES: tuple[SandboxWorkspace, ...] = (
-    SandboxWorkspace("nemoclaw-clawdia",    "sandbox_cove", "Coral Cove"),
-    SandboxWorkspace("nemoclaw-captain",  "sandbox_bridge",       "The Bridge"),
-    SandboxWorkspace("nemoclaw-pearl",    "sandbox_hollow",     "Quill Hollow"),
-    SandboxWorkspace("nemoclaw-snips", "sandbox_bench",      "Workbench"),
+    SandboxWorkspace("shell-clawdia", "sandbox_cove",   "Coral Cove"),
+    SandboxWorkspace("shell-captain", "sandbox_bridge", "The Bridge"),
+    SandboxWorkspace("shell-pearl",   "sandbox_hollow", "Quill Hollow"),
+    SandboxWorkspace("shell-snips",   "sandbox_bench",  "Workbench"),
 )
 
 
 def get_claw_identity(agent_name: str) -> ClawIdentity | None:
-    """Return configured OpenClaw profile metadata for *agent_name*."""
+    """Return configured agent profile metadata for *agent_name*."""
 
     return CLAW_IDENTITIES.get(agent_name)
 
@@ -95,7 +100,7 @@ def get_home_room_for_sandbox(sandbox_name: str) -> str | None:
 
 
 def get_claw_metadata(agent_name: str) -> dict[str, str]:
-    """Return JSON-safe OpenClaw profile metadata."""
+    """Return JSON-safe agent profile metadata."""
 
     identity = get_claw_identity(agent_name)
     if identity:

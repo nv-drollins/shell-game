@@ -111,7 +111,7 @@ class QueryIntake:
                 "action": "announce",
                 "content": content,
                 "target": "all",
-                "reasoning": "General prompt has no free OpenClaw profiles",
+                "reasoning": "General prompt has no free Hermes profiles",
                 "state": "idle",
                 "location": "war_room",
                 "position": {"x": 168, "y": 432},

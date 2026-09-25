@@ -16,7 +16,7 @@ from nemoclaw_reef.llm.client import LLMClient, LLMError
 from nemoclaw_reef.models import Action, ActionType, AgentState, ReefEvent
 from nemoclaw_reef.state.layout import ROOM_POSITIONS, get_room_position, release_room_seat, move_toward, room_for_position
 from nemoclaw_reef.tools.file_reader import read_file
-from nemoclaw_reef.integrations.openclaw_cli import run_openclaw
+from nemoclaw_reef.integrations.hermes_cli import run_agent_turn
 from nemoclaw_reef.tools.web_search import web_search
 
 logger = logging.getLogger(__name__)
@@ -55,7 +55,7 @@ class Agent:
         self.system_prompt = role_config.system_prompt
         self.personality = role_config.personality
         self.tools: tuple[str, ...] = role_config.tools
-        self.openclaw_skills: tuple[str, ...] = role_config.openclaw_skills
+        self.hermes_skills: tuple[str, ...] = role_config.hermes_skills
         # Optional override for the 3D shell color. Hex string like "#ff6f61".
         # When None, the frontend falls back to its name-keyed palette so the
         # 7 starter lobsters keep their established look.
@@ -182,9 +182,9 @@ class Agent:
                 )
                 return result
             self.state = AgentState.coding
-            code_result = await run_openclaw(
+            code_result = await run_agent_turn(
+                self,
                 action.content,
-                claw_id=self.claw_id,
                 sandbox_name=self.sandbox_name,
             )
             result["code_result"] = code_result
@@ -269,13 +269,13 @@ class Agent:
             "location": self.location,
             "position": {"x": self.position[0], "y": self.position[1]},
             "current_task": self.current_task,
-            "openclaw_capable": self.runtime == "openclaw",
+            "hermes_capable": self.runtime == "hermes",
             "claw_id": self.claw_id,
             "sandbox_name": self.sandbox_name,
             "sandbox_home_room": self.sandbox_home_room,
             "connect_command": self.connect_command,
             "tools": list(self.tools),
-            "openclaw_skills": list(self.openclaw_skills),
+            "hermes_skills": list(self.hermes_skills),
             "model_id": self.model_id,
             "color": self.color,
             "appearance": self.appearance,
@@ -303,7 +303,7 @@ class Agent:
             lines.append(
                 "- Speech language: Mandarin Chinese. Put all user-facing "
                 "speech, announcements, and whiteboard answers in Simplified "
-                "Chinese. Keep OpenClaw, NemoClaw, URLs, commands, and product "
+                "Chinese. Keep Hermes, NemoClaw, URLs, commands, and product "
                 "names in English."
             )
         else:
@@ -369,7 +369,7 @@ class Agent:
                     "The rules about 'don't speak unless adding new info' do NOT apply now. "
                     "You're having casual Tidepool Lounge chat. Use action=speak to say something "
                     "fun, opinionated, or interesting about reef life, lobster problems, shells, "
-                    "coral, kelp, currents, NemoClaw sandboxes, OpenClaw habits, gateway policies, "
+                    "coral, kelp, currents, NemoClaw sandboxes, Hermes habits, gateway policies, "
                     "fish drama, or silly underwater etiquette. If a topic starts on land, translate "
                     "it into reef terms. Be yourself! 1-2 sentences."
                 )

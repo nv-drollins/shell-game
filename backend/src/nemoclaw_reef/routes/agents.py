@@ -26,6 +26,7 @@ from nemoclaw_reef.agents.memory import AgentMemory
 from nemoclaw_reef.agents.roles import list_archetypes, make_lobster
 from nemoclaw_reef.config import settings
 from nemoclaw_reef.infra.app_state import app_state
+from nemoclaw_reef.integrations.hermes_cli import build_soul, profile_id_for
 from nemoclaw_reef.llm.client import LLMError
 from nemoclaw_reef.skill_catalog import SKILL_CATALOG
 
@@ -104,7 +105,7 @@ class LobsterAppearanceRequest(BaseModel):
 class AddLobsterRequest(BaseModel):
     archetype: str
     name: str
-    species: Literal["lobster", "crab"] = "lobster"
+    species: Literal["lobster", "crab"] = "crab"
     # Optional override — when the builder UI lets the user hand-pick skills,
     # we pass them in here. None means "inherit archetype defaults".
     skills: list[str] | None = None
@@ -115,7 +116,7 @@ class AddLobsterRequest(BaseModel):
     appearance: LobsterAppearanceRequest | None = None
     # Optional user-supplied mission / extra system prompt. Bolted onto
     # the archetype's personality and system_prompt at spawn time so it
-    # flows into both the reef-tick LLM and every OpenClaw turn.
+    # flows into both the reef-tick LLM and every Hermes turn (SOUL.md).
     mission: str | None = None
 
 
@@ -327,7 +328,7 @@ async def add_lobster(req: AddLobsterRequest) -> dict[str, object]:
             role=agent.role,
             color=agent.color,
             appearance=agent.appearance,
-            skills=list(agent.openclaw_skills),
+            skills=list(agent.hermes_skills),
             mission=req.mission,
             profile=_passport_for_agent(agent, req.archetype, req.mission),
         )
@@ -391,7 +392,7 @@ async def get_lobster_portrait(name: str) -> Response:
 
 @router.get("/lobsters/{name}/export")
 async def export_lobster(name: str) -> Response:
-    """Download agent.json + portrait + OpenClaw install helper as a zip."""
+    """Download agent.json + portrait + Hermes profile install helper as a zip."""
 
     passport = await _passport_response(name)
     portrait = _portrait_svg(passport)
@@ -403,11 +404,12 @@ async def export_lobster(name: str) -> Response:
         zf.writestr("agent.json", json.dumps(passport, indent=2, sort_keys=True))
         zf.writestr("portrait.svg", portrait)
         zf.writestr("README.md", readme)
-        zf.writestr("install-openclaw-agent.sh", install)
+        zf.writestr("install-hermes-profile.sh", install)
+        zf.writestr("SOUL.md", _soul_for_passport(passport))
     return Response(
         content=buffer.getvalue(),
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{_safe_filename(name)}-openclaw-agent.zip"'},
+        headers={"Content-Disposition": f'attachment; filename="{_safe_filename(name)}-hermes-agent.zip"'},
     )
 
 
@@ -437,23 +439,34 @@ def _passport_for_agent(agent: Agent, archetype: str, mission: str | None) -> di
         "archetype": archetype,
         "role": agent.role,
         "mission": mission or "",
-        "skills": list(agent.openclaw_skills),
+        "personality": agent.personality,
+        "skills": list(agent.hermes_skills),
         "traits": list(agent.tools),
         "color": agent.color,
         "appearance": agent.appearance,
         "created_at": datetime.now().isoformat(),
-        "openclaw": {
-            "agent_id": agent.claw_id,
+        "hermes": {
+            "profile": profile_id_for(agent.claw_id),
             "recommended_model": "user-configured",
-            "install_hint": "Set OPENCLAW_MODEL, then run install-openclaw-agent.sh.",
+            "install_hint": "Run install-hermes-profile.sh on a machine with Hermes Agent installed.",
         },
         "profile": info,
     }
 
 
+def _soul_for_passport(passport: dict[str, object]) -> str:
+    traits = passport.get("traits")
+    return build_soul(
+        display_name=str(passport.get("name") or "Agent"),
+        role_label=str(passport.get("role") or "") or None,
+        personality=str(passport.get("personality") or passport.get("mission") or "") or None,
+        tools=[str(x) for x in traits] if isinstance(traits, list) else None,
+    )
+
+
 def _safe_filename(value: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "-", value).strip("-")
-    return cleaned[:80] or "openclaw-agent"
+    return cleaned[:80] or "hermes-agent"
 
 
 def _portrait_svg(passport: dict[str, object]) -> str:
@@ -532,42 +545,46 @@ def _portrait_svg(passport: dict[str, object]) -> str:
 
 
 def _export_readme(passport: dict[str, object]) -> str:
-    name = str(passport.get("name") or "OpenClaw agent")
+    name = str(passport.get("name") or "Hermes agent")
     skills = passport.get("skills")
     skill_text = ", ".join(skills) if isinstance(skills, list) and skills else "none"
     return (
         f"# {name}\n\n"
-        "This package was exported from NemoClaw Reef.\n\n"
+        "This package was exported from Shell Game (NemoClaw Reef with Hermes Agent).\n\n"
         "- `agent.json`: portable profile metadata\n"
         "- `portrait.svg`: visual keepsake\n"
-        "- `install-openclaw-agent.sh`: helper for creating a local OpenClaw profile\n\n"
+        "- `SOUL.md`: the agent's Hermes identity file\n"
+        "- `install-hermes-profile.sh`: creates a matching Hermes profile\n\n"
         f"Skills: {skill_text}\n\n"
-        "To install, set `OPENCLAW_MODEL` for your own environment and run:\n\n"
-        "```bash\nchmod +x install-openclaw-agent.sh\n./install-openclaw-agent.sh\n```\n"
+        "On a machine with Hermes Agent (https://github.com/NousResearch/hermes-agent) run:\n\n"
+        "```bash\nchmod +x install-hermes-profile.sh\n./install-hermes-profile.sh\n```\n"
+        "Then chat with it: `hermes -p <profile>`. Pick its model with `hermes -p <profile> model`.\n"
     )
 
 
 def _install_script(passport: dict[str, object]) -> str:
-    name = str(passport.get("name") or "OpenClaw Agent")
-    openclaw = passport.get("openclaw") if isinstance(passport.get("openclaw"), dict) else {}
-    agent_id = str(openclaw.get("agent_id") or _safe_filename(name).lower())
+    name = str(passport.get("name") or "Hermes Agent")
+    hermes = passport.get("hermes") if isinstance(passport.get("hermes"), dict) else {}
+    profile = re.sub(r"[^a-z0-9_-]+", "-", str(hermes.get("profile") or _safe_filename(name)).lower()).strip("-") or "reef-agent"
     skills = passport.get("skills")
-    skill_lines = ""
-    if isinstance(skills, list):
-        for skill in skills:
-            slug = re.sub(r"[^A-Za-z0-9_.-]+", "", str(skill))
-            if slug:
-                skill_lines += f'openclaw skills install "{slug}" --force || true\n'
+    skill_list = " ".join(
+        s for s in (re.sub(r"[^A-Za-z0-9_.-]+", "", str(x)) for x in (skills if isinstance(skills, list) else [])) if s
+    )
     return (
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n\n"
-        f'AGENT_ID="{agent_id}"\n'
+        f'PROFILE="{profile}"\n'
         f'DISPLAY_NAME="{name.replace(chr(34), "")}"\n'
-        'WORKSPACE="${OPENCLAW_WORKSPACE:-$PWD/$AGENT_ID}"\n'
-        'MODEL="${OPENCLAW_MODEL:-inference/your-model-here}"\n\n'
-        'mkdir -p "$WORKSPACE"\n'
-        'openclaw agents add "$AGENT_ID" --workspace "$WORKSPACE" --model "$MODEL" --non-interactive || true\n'
-        'openclaw agents set-identity --agent "$AGENT_ID" --name "$DISPLAY_NAME" || true\n'
-        f"{skill_lines}"
-        'printf "Installed %s at %s using model %s\\n" "$DISPLAY_NAME" "$WORKSPACE" "$MODEL"\n'
+        f'SKILLS="{skill_list}"\n'
+        'HERMES_HOME="${HERMES_HOME:-$HOME/.hermes}"\n'
+        'HERE="$(cd "$(dirname "$0")" && pwd)"\n\n'
+        'hermes profile create "$PROFILE" --clone --no-alias || true\n'
+        'PDIR="$HERMES_HOME/profiles/$PROFILE"\n'
+        '[ -f "$HERE/SOUL.md" ] && cp "$HERE/SOUL.md" "$PDIR/SOUL.md"\n'
+        '# Skills are Hermes built-ins; make sure each is present in the profile.\n'
+        'for s in $SKILLS; do\n'
+        '  src="$(find "$HERMES_HOME/skills" -type d -name "$s" -print -quit 2>/dev/null || true)"\n'
+        '  [ -n "$src" ] && mkdir -p "$PDIR/skills" && cp -rn "$src" "$PDIR/skills/" || true\n'
+        'done\n'
+        'printf "Installed %s as Hermes profile %s. Chat: hermes -p %s\\n" "$DISPLAY_NAME" "$PROFILE" "$PROFILE"\n'
     )

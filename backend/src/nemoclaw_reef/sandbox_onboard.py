@@ -23,6 +23,7 @@ from nemoclaw_reef.claw_config import SANDBOX_WORKSPACES
 from nemoclaw_reef.config import settings
 from nemoclaw_reef.integrations.nemoclaw_cli import (
     create_nemoclaw_sandbox,
+    destroy_nemoclaw_sandbox,
     ensure_compatible_endpoint_provider,
     get_nemoclaw_status,
     set_gateway_inference,
@@ -68,7 +69,7 @@ async def _main(args: argparse.Namespace) -> int:
         print(f"error: {status.get('error') or 'nemoclaw/openshell CLI not available'}", file=sys.stderr)
         return 2
     live = {
-        sandbox.get("name")
+        sandbox.get("name"): sandbox
         for sandbox in status.get("sandboxes") or []
         if isinstance(sandbox, dict)
     }
@@ -79,8 +80,19 @@ async def _main(args: argparse.Namespace) -> int:
 
     failures: list[str] = []
     for name in args.sandboxes:
-        if name in live:
-            print(f"exists: {name}")
+        existing = live.get(name)
+        if existing is not None and existing.get("agent") not in (None, "hermes"):
+            # Same name, wrong runtime (e.g. an OpenClaw sandbox left behind by
+            # Claw & Order on this host). Every Shell Game sandbox runs Hermes.
+            print(f"replacing: {name} (runs {existing.get('agent')}, Shell Game needs hermes)")
+            destroyed = await destroy_nemoclaw_sandbox(name)
+            if not destroyed.get("ok"):
+                failures.append(name)
+                print(f"[fail] {name}: could not destroy: {destroyed.get('error')}", file=sys.stderr)
+                continue
+            existing = None
+        if existing is not None:
+            print(f"exists: {name} (hermes)")
         else:
             print(f"onboarding: {name} (first run pulls sandbox images; this can take minutes)")
             result = await create_nemoclaw_sandbox(name)

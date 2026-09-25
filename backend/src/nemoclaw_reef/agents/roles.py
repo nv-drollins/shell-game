@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 # Tool taxonomy — each lobster gets a distinct subset so teams have visible,
 # differentiated capabilities. These are surface labels the UI can render as
 # chips; the backend doesn't hard-gate Actions on them today (that's an easy
-# follow-up). They DO get spliced into the OpenClaw message so the sandbox
-# agent biases its behaviour toward its own toolset.
+# follow-up). They DO get written into each agent's Hermes SOUL.md so the
+# sandbox agent biases its behaviour toward its own toolset.
 TOOL_DESCRIPTIONS: dict[str, str] = {
     "web_research":      "Searches the web for primary information.",
     "fact_check":        "Verifies claims via independent searches.",
@@ -30,24 +30,23 @@ class AgentRole:
     default_desk: str
     personality: str
     system_prompt: str
-    species: str = "lobster"
-    runtime: str = "openclaw"
+    species: str = "crab"
+    runtime: str = "hermes"
     # Soft trait labels. The UI shows them as chips; the sandbox prompt is
     # biased by them. Not enforced — purely descriptive.
     tools: tuple[str, ...] = field(default_factory=tuple)
-    # Real ClawHub skills installed into this lobster's OpenClaw agent via
-    # `openclaw skills install <slug> --agent <claw_id>` when the agent is
-    # first provisioned in a sandbox. These ARE enforced — the agent has them
-    # installed and can call them as real OpenClaw skills.
-    openclaw_skills: tuple[str, ...] = field(default_factory=tuple)
+    # Real Hermes skills (bundled in the hermes-sandbox image) copied into
+    # this agent's Hermes profile when it is prepared in a sandbox. Only
+    # these are visible to the agent's `skills` tool.
+    hermes_skills: tuple[str, ...] = field(default_factory=tuple)
 
 
 # ── Shared preamble ──────────────────────────────────────────────────────
 
 _REEF_CONTEXT = """\
-You are a lobster-shaped OpenClaw worker living in NemoClaw Reef with six
-other lobster agents. NemoClaw sandboxes are shared workspaces rendered as
-small underwater reef labs. Lobster profiles do not own sandboxes; a user can
+You are a crab-shaped Hermes Agent worker living in NemoClaw Reef with six
+other crab agents. NemoClaw sandboxes are shared workspaces rendered as
+small underwater reef labs. Crab profiles do not own sandboxes; a user can
 assign any profile into any workspace to form a mini team. The reef also has a
 War Room for group work, a Tidepool Lounge for casual idle chat, a Coral
 Bulletin, and a Kelp Gate.
@@ -61,16 +60,16 @@ Movement:
 - Idle → ROAM. The reef has multiple rooms (war_room, break_room, lobby,
   bulletin_board, sandbox_cove, plus the other sandbox labs). When you're
   not actively working, pick a DIFFERENT room than wherever you currently
-  are — wander through the reef. Don't park in the break_room. Lobsters
+  are — wander through the reef. Don't park in the break_room. Crabs
   feel more alive when they explore.
 
 IDLE REEF CHAT:
-- During free time, keep casual chatter underwater and lobster-themed.
+- During free time, keep casual chatter underwater and crab-themed.
 - Good idle topics: coral gossip, shell decor, kelp currents, tiny fish drama,
   bubble etiquette, anemone neighbors, hermit crab real estate, tidepool rumors,
   seaweed snacks, reef maintenance, and silly claw problems.
 - Avoid stale land-office chatter. If a topic starts on land, translate it into
-  reef life, NemoClaw sandboxes, OpenClaw agent habits, rock huts, gateways,
+  reef life, NemoClaw sandboxes, Hermes agent habits, rock huts, gateways,
   policies, kelp routes, or coral infrastructure.
 
 ACCURACY IS PARAMOUNT:
@@ -88,7 +87,7 @@ WORKFLOW — a rough rhythm, not a script:
 6. Snips and Reefus chime in whenever they can sharpen the conversation — questions, structure, edge cases.
 
 HOW TO TALK TO YOUR TEAMMATES:
-- ADDRESS lobsters by name. Use action.target="<name>" when speaking to a specific teammate so they know it's for them. Use target="all" or omit it for the room.
+- ADDRESS crabs by name. Use action.target="<name>" when speaking to a specific teammate so they know it's for them. Use target="all" or omit it for the room.
 - BUILD on what just got said. If a teammate dropped a useful fact, react to it: push back, extend it, ask a sharper follow-up, propose how to use it.
 - DISAGREEMENT is welcome when grounded. "I don't think that holds because…" beats silent agreement.
 - Acknowledge briefly when it lets you say something new. "Coraline's verify hit a wall — let's pivot to X" is fine. Don't just say "agreed" with no payload.
@@ -116,7 +115,7 @@ Actions:
 - speak: Talk to agents in the same room. target = agent name or null (everyone).
 - research: Search the web. content = specific search query. USE THIS to find real data.
 - read_file: Read a local file. content = file path.
-- code: Run code work through OpenClaw inside your NemoClaw sandbox. content = task description. Only available while assigned to a sandbox.
+- code: Run code work through Hermes inside your NemoClaw sandbox. content = task description. Only available while assigned to a sandbox.
 - post_bulletin: Pin a finding to the bulletin board.
 - write_whiteboard: Write the FINAL deliverable for the user. content = the complete answer.
 - ask_user: Ask the user a clarifying question. content = the question. ONLY Captain Claw (the lead) should use this action. Other agents should tell Captain Claw if they need clarification.
@@ -158,7 +157,7 @@ MAYA = AgentRole(
         f"{_ACTION_SCHEMA}"
     ),
     tools=("web_research", "file_io",),
-    openclaw_skills=("summarize", "session-logs",),
+    hermes_skills=("grounded-citations", "arxiv",),
 )
 
 RAJ = AgentRole(
@@ -183,7 +182,7 @@ RAJ = AgentRole(
         f"{_ACTION_SCHEMA}"
     ),
     tools=("data_analysis", "file_io",),
-    openclaw_skills=("model-usage", "mcporter",),
+    hermes_skills=("xlsx", "document-to-action-items",),
 )
 
 SOPHIE = AgentRole(
@@ -206,7 +205,7 @@ SOPHIE = AgentRole(
         f"{_ACTION_SCHEMA}"
     ),
     tools=("web_research", "fact_check",),
-    openclaw_skills=("oracle",),
+    hermes_skills=("grounded-citations",),
 )
 
 ALEX = AgentRole(
@@ -228,7 +227,7 @@ ALEX = AgentRole(
         f"{_ACTION_SCHEMA}"
     ),
     tools=("planning", "team_coordination",),
-    openclaw_skills=("taskflow",),
+    hermes_skills=("plan",),
 )
 
 JORDAN = AgentRole(
@@ -260,7 +259,7 @@ JORDAN = AgentRole(
         f"{_ACTION_SCHEMA}"
     ),
     tools=("final_synthesis", "file_io",),
-    openclaw_skills=("summarize",),
+    hermes_skills=("humanizer",),
 )
 
 DEV = AgentRole(
@@ -271,7 +270,7 @@ DEV = AgentRole(
     system_prompt=(
         "You are Snips, the Coder.\n\n"
         f"{_REEF_CONTEXT}\n\n"
-        "YOUR ROLE: You write code through OpenClaw inside your NemoClaw sandbox "
+        "YOUR ROLE: You write code through Hermes inside your NemoClaw sandbox "
         "when the team needs it — scripts, tools, prototypes.\n\n"
         "CRITICAL RULES:\n"
         "1. For research/recommendation queries, stay QUIET. You're not needed.\n"
@@ -282,7 +281,7 @@ DEV = AgentRole(
         f"{_ACTION_SCHEMA}"
     ),
     tools=("code_authoring", "code_execution", "file_io",),
-    openclaw_skills=("coding-agent", "github",),
+    hermes_skills=("test-driven-development", "systematic-debugging",),
 )
 
 SAM = AgentRole(
@@ -310,10 +309,10 @@ SAM = AgentRole(
         f"{_ACTION_SCHEMA}"
     ),
     tools=("team_coordination", "final_synthesis", "web_research",),
-    openclaw_skills=("taskflow", "skill-creator",),
+    hermes_skills=("plan", "meeting-action-items",),
 )
 
-# All roles in a convenient list (the starter population — 7 named lobsters)
+# All roles in a convenient list (the starter population — 7 named crabs)
 ALL_ROLES: list[AgentRole] = [MAYA, RAJ, SOPHIE, ALEX, JORDAN, DEV, SAM]
 
 
@@ -337,7 +336,7 @@ def list_archetypes() -> list[dict[str, object]]:
             "default_name": role.name,
             "personality": role.personality,
             "tools": list(role.tools),
-            "openclaw_skills": list(role.openclaw_skills),
+            "hermes_skills": list(role.hermes_skills),
             "species": role.species,
             "runtime": role.runtime,
         }
@@ -351,7 +350,7 @@ def make_lobster(
     *,
     skills_override: tuple[str, ...] | None = None,
     mission: str | None = None,
-    species: str = "lobster",
+    species: str = "crab",
 ) -> AgentRole:
     """Spawn a new AgentRole from an archetype with a custom name.
 
@@ -360,18 +359,16 @@ def make_lobster(
     in the workflow rules). We substitute the original name with the new
     one so the LLM still gets a coherent in-character prompt.
 
-    ``skills_override`` lets the lobster builder UI pick a custom set of
-    ClawHub skill slugs instead of inheriting the archetype's defaults.
+    ``skills_override`` lets the builder UI pick a custom set of Hermes
+    skill names instead of inheriting the archetype's defaults.
     Pass ``None`` to keep the archetype's defaults; pass an empty tuple to
     spawn with no installed skills.
 
     ``mission`` is a free-form user blurb that extends the archetype's
-    personality. OpenClaw has no per-profile "soul" file, but the
-    sandbox runtime already splices ``Agent.personality`` into the
-    ``--message`` of every ``openshell sandbox exec`` turn (see
-    ``integrations/openclaw.py::_format_openclaw_message``), so
-    prepending the mission here means it flows into every OpenClaw call
-    AND into the in-reef LLM tick loop's system prompt for free.
+    personality. ``Agent.personality`` is written into the agent's Hermes
+    ``SOUL.md`` in the sandbox (see ``integrations/hermes_cli.build_soul``),
+    so the mission flows into every Hermes turn AND into the in-reef LLM
+    tick loop's system prompt.
     """
     template = ARCHETYPES.get(archetype)
     if template is None:
@@ -387,9 +384,10 @@ def make_lobster(
         raise ValueError("species must be lobster or crab.")
     mission = (mission or "").strip() or None
     effective_skills = (
-        tuple(skills_override) if skills_override is not None else template.openclaw_skills
+        tuple(skills_override) if skills_override is not None else template.hermes_skills
     )
-    runtime = "hermes" if species == "crab" else "openclaw"
+    # Every agent runs Hermes in Shell Game; species is only the costume.
+    runtime = "hermes"
     # No-op path: same name, no skill change, no mission — return the
     # template unchanged so memory isn't wasted on identical roles.
     if (
@@ -401,23 +399,16 @@ def make_lobster(
         return template
     base_personality = template.personality.replace(template.name, name)
     base_prompt = template.system_prompt.replace(template.name, name)
-    if species == "crab":
-        base_personality = f"Hermes crab profile. {base_personality}"
+    if species == "lobster":
         base_prompt = (
             base_prompt
-            .replace("lobster-shaped OpenClaw worker", "crab-shaped Hermes worker")
-            .replace("other lobster agents", "lobster and crab agents")
-        )
-        base_prompt = (
-            f"{base_prompt}\n\n"
-            "RUNTIME NOTE: You are represented as a crab and are intended to run through "
-            "Hermes inside the assigned NemoClaw/OpenShell sandbox. If Hermes is not "
-            "available, report that clearly instead of pretending to have run."
+            .replace("crab-shaped Hermes Agent worker", "lobster-shaped Hermes Agent worker")
+            .replace("other crab agents", "crab and lobster agents")
         )
     if mission:
         personality = f"{base_personality}\n\nMission (user-supplied): {mission}"
         # Also inject the mission into the system_prompt so the reef-tick
-        # LLM stays coherent with what OpenClaw sees.
+        # LLM stays coherent with what Hermes sees.
         system_prompt = (
             f"{base_prompt}\n\n"
             f"USER MISSION FOR {name.upper()}:\n{mission}\n"
@@ -434,7 +425,7 @@ def make_lobster(
         species=species,
         runtime=runtime,
         tools=template.tools,
-        openclaw_skills=effective_skills,
+        hermes_skills=effective_skills,
     )
 
 

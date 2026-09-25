@@ -44,7 +44,7 @@ FALLBACK_TOPICS = [
 
 IDLE_SYSTEM_PROMPT = """\
 You generate idle dialogue for a cute underwater NemoClaw reef simulation.
-The speakers are lobster-shaped OpenClaw profiles. NemoClaw sandboxes are
+The speakers are crab-shaped Hermes Agent profiles. NemoClaw sandboxes are
 shared workspaces connected by kelp gateways and coral paths. No workspace
 belongs to a lobster unless the user explicitly assigns that profile into it.
 
@@ -61,7 +61,7 @@ Use a name in target ONLY when you're really asking that lobster something.
 
 Rules:
 - Content is 1-2 short casual sentences.
-- Sound underwater and reef-themed: NemoClaw sandboxes, OpenClaw agents,
+- Sound underwater and reef-themed: NemoClaw sandboxes, Hermes agents,
   gateway policies, coral paths, kelp routes, shell decor, bubbles, tides,
   reef maintenance, tiny fish gossip, or shared workspaces.
 - Don't restate what someone just said. Move the thread forward.
@@ -76,7 +76,7 @@ LANGUAGE_INSTRUCTIONS = {
     "en": "Write content in English.",
     "zh": (
         "Write content in Mandarin Chinese using Simplified Chinese characters. "
-        "Keep OpenClaw, NemoClaw, and product names in English."
+        "Keep Hermes, NemoClaw, and product names in English."
     ),
 }
 
@@ -90,14 +90,14 @@ BANNED_IDLE_TERMS = (
 
 REEF_ANCHORS = (
     "reef", "coral", "kelp", "shell", "tide", "bubble", "sand", "sandbox",
-    "nemoclaw", "openclaw", "claw", "lobster", "fish", "anemone", "current",
+    "nemoclaw", "hermes", "claw", "crab", "shell", "lobster", "fish", "anemone", "current",
     "rock hut", "gateway", "pebble",
 )
 
 SAFE_IDLE_LINES = [
     "{speaker} taps a pebble map and says the active sandbox workspace needs a kelp-gateway shortcut before the tide gets dramatic.",
     "{speaker} thinks the tiny fish are filing bug reports in bubbles outside the shared NemoClaw workspaces again.",
-    "{speaker} votes to decorate the next OpenClaw handoff with pearl markers, coral arrows, and exactly zero pinched anemones.",
+    "{speaker} votes to decorate the next Hermes handoff with pearl markers, coral arrows, and exactly zero pinched anemones.",
     "{speaker} says every sandbox policy should come with a shell-shaped sign and a friendly current warning.",
     "{speaker} claims the reef would run faster if the kelp gateways stopped gossiping with passing fish.",
     "{speaker} is convinced the bridge workspace has the best bubble acoustics for serious lobster planning.",

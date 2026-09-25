@@ -89,8 +89,8 @@ class ReefState:
         metadata: dict[str, Any] | None = None,
         color: str | None = None,
         appearance: dict[str, str] | None = None,
-        species: str = "lobster",
-        runtime: str = "openclaw",
+        species: str = "crab",
+        runtime: str = "hermes",
     ) -> None:
         self.agent_states[name] = {
             "role": role,

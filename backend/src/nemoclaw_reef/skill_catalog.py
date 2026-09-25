@@ -1,108 +1,47 @@
-"""Curated catalog of ClawHub skills exposed to the lobster builder UI.
+"""Curated catalog of Hermes skills exposed to the agent builder UI.
 
-This is a hand-picked subset of the 51 bundled skills that are relevant for
-the demo + actually installable in the NemoClaw sandbox. The full
-`openclaw skills list` catalog is dynamic and includes a lot of host-specific
-integrations (Apple Notes, BluOS, Hue lights, etc.) that don't make sense in
-the demo. The list here is what we'd recommend a reef visitor pick from.
+Every slug here is a skill bundled in NemoClaw's ``hermes-sandbox`` image
+(``/sandbox/.hermes/skills/<category>/<slug>/SKILL.md``), so it works with no
+network access. When an agent is prepared in a sandbox, its chosen skills are
+copied into its own Hermes profile (see ``integrations/hermes_cli``); the
+agent's ``skills`` tool then lists and loads exactly those.
 
-Slugs match real ClawHub package names — `openclaw skills install <slug>`
-inside a sandbox should work for all of them. Some need additional setup
-(API keys, ffmpeg, etc.) before they're "ready"; those are tagged.
+``needs_setup`` marks skills whose instructions rely on something outside the
+sandbox (API keys, extra CLIs, network egress that must be approved).
 """
 
 from __future__ import annotations
 
 
 SKILL_CATALOG: list[dict[str, str | bool]] = [
-    {
-        "slug": "summarize",
-        "name": "Summarize",
-        "description": "Summarize or transcribe URLs, YouTube videos, audio, or text.",
-        "needs_setup": True,  # wants ffmpeg / whisper for media inputs
-    },
-    {
-        "slug": "oracle",
-        "name": "Oracle",
-        "description": "Bundle prompts and files for second-opinion verification via the oracle CLI.",
-        "needs_setup": False,
-    },
-    {
-        "slug": "taskflow",
-        "name": "TaskFlow",
-        "description": "Coordinate multi-step detached tasks as one durable workflow.",
-        "needs_setup": False,
-    },
-    {
-        "slug": "skill-creator",
-        "name": "Skill Creator",
-        "description": "Create, edit, audit, or restructure OpenClaw skills and SKILL.md files.",
-        "needs_setup": False,
-    },
-    {
-        "slug": "session-logs",
-        "name": "Session Logs",
-        "description": "Search and analyze your own OpenClaw session logs (older / archived).",
-        "needs_setup": False,
-    },
-    {
-        "slug": "model-usage",
-        "name": "Model Usage",
-        "description": "Summarize CodexBar local cost logs by model for Codex / GPT runs.",
-        "needs_setup": False,
-    },
-    {
-        "slug": "mcporter",
-        "name": "MCPorter",
-        "description": "List, configure, authenticate, call, and inspect MCP servers.",
-        "needs_setup": True,
-    },
-    {
-        "slug": "coding-agent",
-        "name": "Coding Agent",
-        "description": "Delegate coding tasks to Codex, Claude Code, OpenCode, or Pi agents.",
-        "needs_setup": True,
-    },
-    {
-        "slug": "github",
-        "name": "GitHub",
-        "description": "Use gh for GitHub issues, PR status, CI/logs, and PR review work.",
-        "needs_setup": True,
-    },
-    {
-        "slug": "gh-issues",
-        "name": "GitHub Issues",
-        "description": "Fetch GitHub issues, delegate fixes to subagents.",
-        "needs_setup": True,
-    },
-    {
-        "slug": "browser-automation",
-        "name": "Browser Automation",
-        "description": "Control web pages with the OpenClaw browser bridge.",
-        "needs_setup": False,
-    },
-    {
-        "slug": "healthcheck",
-        "name": "Healthcheck",
-        "description": "Audit and harden hosts running OpenClaw (SSH, ports, services).",
-        "needs_setup": False,
-    },
-    {
-        "slug": "notion",
-        "name": "Notion",
-        "description": "Notion API for creating and managing pages, blocks, and databases.",
-        "needs_setup": True,
-    },
-    {
-        "slug": "slack",
-        "name": "Slack",
-        "description": "React, pin/unpin, send, edit, and inspect Slack messages.",
-        "needs_setup": True,
-    },
-    {
-        "slug": "weather",
-        "name": "Weather",
-        "description": "Get current weather, rain, temperature, and forecasts.",
-        "needs_setup": False,
-    },
+    {"slug": "plan", "name": "Plan",
+     "description": "Write a markdown plan before doing the work.", "needs_setup": False},
+    {"slug": "test-driven-development", "name": "Test-Driven Development",
+     "description": "RED-GREEN-REFACTOR: write the test first, then the code.", "needs_setup": False},
+    {"slug": "systematic-debugging", "name": "Systematic Debugging",
+     "description": "Four-phase root-cause debugging before fixing.", "needs_setup": False},
+    {"slug": "codebase-inspection", "name": "Codebase Inspection",
+     "description": "Measure a codebase: lines of code, languages, ratios.", "needs_setup": False},
+    {"slug": "requesting-code-review", "name": "Code Review",
+     "description": "Pre-commit review: quality gates and a security scan.", "needs_setup": False},
+    {"slug": "grounded-citations", "name": "Grounded Citations",
+     "description": "Ground answers in cited, verifiable sources.", "needs_setup": False},
+    {"slug": "humanizer", "name": "Humanizer",
+     "description": "Rewrite text so it reads like a person wrote it.", "needs_setup": False},
+    {"slug": "meeting-action-items", "name": "Meeting Action Items",
+     "description": "Turn notes into owners, decisions and next steps.", "needs_setup": False},
+    {"slug": "document-to-action-items", "name": "Document to Action Items",
+     "description": "Extract actionable items from a document.", "needs_setup": False},
+    {"slug": "xlsx", "name": "Spreadsheets",
+     "description": "Create, read and edit Excel workbooks and CSVs.", "needs_setup": False},
+    {"slug": "ascii-art", "name": "ASCII Art",
+     "description": "Banners and diagrams in plain text.", "needs_setup": False},
+    {"slug": "architecture-diagram", "name": "Architecture Diagram",
+     "description": "Dark-themed SVG architecture diagrams as HTML.", "needs_setup": False},
+    {"slug": "sketch", "name": "Sketch",
+     "description": "Throwaway HTML mockups to compare design variants.", "needs_setup": False},
+    {"slug": "arxiv", "name": "arXiv",
+     "description": "Search arXiv papers (needs an approved egress rule).", "needs_setup": True},
+    {"slug": "huggingface-hub", "name": "Hugging Face Hub",
+     "description": "Search and download models/datasets (needs egress).", "needs_setup": True},
 ]

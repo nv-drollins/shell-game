@@ -1,7 +1,7 @@
 """Shared subprocess helpers for the integrations layer.
 
-Both nemoclaw.py and openclaw.py spawn external CLIs (nemoclaw / openshell /
-openclaw). They face the same hazards:
+nemoclaw_cli.py and hermes_cli.py spawn external CLIs (nemoclaw / openshell,
+and hermes inside sandboxes). They face the same hazards:
 
   * timeouts must terminate cleanly without leaving zombies,
   * SIGKILL alone is not safe — the subsequent ``communicate()`` can hang
@@ -17,7 +17,7 @@ The previous nemoclaw.py pattern was::
         await proc.communicate()   # <-- unbounded; could hang forever
 
 ``run_capture`` below replaces that pattern at five call sites in nemoclaw.py
-and keeps termination consistent with openclaw.py.
+and keeps termination consistent with hermes_cli.py.
 """
 
 from __future__ import annotations

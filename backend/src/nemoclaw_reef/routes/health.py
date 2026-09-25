@@ -255,13 +255,24 @@ async def demo_readiness(sandbox_name: str | None = None) -> dict[str, Any]:
     else:
         add("credentials", "Policy credentials", "ok", "No enabled policy credentials are missing.")
 
-    hermes_configured = bool(settings.hermes_command.strip())
+    # Every reef sandbox must run Hermes Agent (NemoClaw --agent hermes).
+    # `nemoclaw status --json` reports each sandbox's agent runtime.
+    reef_sandboxes = [s for s in live_sandboxes if s.get("name") in visible_starter_names]
+    not_hermes = [str(s.get("name")) for s in reef_sandboxes if s.get("agent") != "hermes"]
+    hermes_ok = bool(reef_sandboxes) and not not_hermes
     add(
         "hermes",
-        "Hermes crab runtime",
-        "ok" if hermes_configured else "warn",
-        "Hermes command configured." if hermes_configured else "Hermes command not configured; crabs are visual/build/assign only.",
-        {"configured": hermes_configured},
+        "Hermes Agent runtime",
+        "ok" if hermes_ok else "fail",
+        (
+            f"{len(reef_sandboxes)} reef sandbox{'es' if len(reef_sandboxes) != 1 else ''} run Hermes Agent."
+            if hermes_ok
+            else (
+                f"Not Hermes sandboxes: {', '.join(not_hermes)} — destroy them and run ./reef up."
+                if not_hermes else "No reef sandboxes are live yet — run ./reef up."
+            )
+        ),
+        {"configured": hermes_ok, "not_hermes": not_hermes},
     )
 
     fail_count = sum(1 for check in checks if check["status"] == "fail")
@@ -289,7 +300,7 @@ async def demo_readiness(sandbox_name: str | None = None) -> dict[str, Any]:
             "error": network_rules.get("error") if isinstance(network_rules, dict) else None,
         },
         "inference_probe": inference_probe,
-        "hermes": {"configured": hermes_configured},
+        "hermes": {"configured": hermes_ok, "not_hermes": not_hermes},
     }
 
 

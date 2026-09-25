@@ -10,7 +10,7 @@ the rest of the system through two callbacks:
 It owns three pieces of state:
 
 * ``assignments``         sandbox_name → ordered list of lobster names
-* ``_run_tasks``          run_id → asyncio.Task for the running OpenClaw job
+* ``_run_tasks``          run_id → asyncio.Task for the running Hermes team job
 * ``_run_meta``           run_id → status dict surfaced to the UI
 
 Everything else (LLM, reef chat, query workflow) is somebody else's problem.
@@ -28,25 +28,16 @@ from uuid import uuid4
 from nemoclaw_reef.agents.base import Agent
 from nemoclaw_reef.claw_config import SANDBOX_WORKSPACES, SandboxWorkspace
 from nemoclaw_reef.config import settings
-from nemoclaw_reef.cluster import roster as cluster_roster
 from nemoclaw_reef.models import AgentState
 from nemoclaw_reef.state.layout import get_room_position, release_room_seat
 from nemoclaw_reef.state.reef_state import ReefState
-from nemoclaw_reef.integrations.openclaw_cli import (
+from nemoclaw_reef.integrations.hermes_cli import (
     DEFAULT_RUNS_WORKDIR,
-    ensure_openclaw_agent,
-    run_openclaw,
+    run_agent_turn,
 )
-from nemoclaw_reef.integrations.hermes_runner import run_hermes
 from nemoclaw_reef.integrations.nemoclaw_cli import get_policy_presets
 
 logger = logging.getLogger(__name__)
-
-
-def _looks_like_empty_turn(result: dict[str, Any]) -> bool:
-    """True when OpenClaw ended the turn without a deliverable answer."""
-    text = str(result.get("output") or result.get("partial_output") or "")
-    return "couldn't generate a response" in text or text.strip() in ("", "NO_REPLY")
 
 
 def short_sandbox_name(sandbox_name: str | None) -> str:
@@ -54,7 +45,7 @@ def short_sandbox_name(sandbox_name: str | None) -> str:
 
     if not sandbox_name:
         return "reef commons"
-    return sandbox_name.removeprefix("nemoclaw-").replace("-", " ")
+    return sandbox_name.removeprefix("shell-").removeprefix("nemoclaw-").replace("-", " ")
 
 
 BroadcastFn = Callable[[dict[str, Any]], Awaitable[None]]
@@ -81,7 +72,7 @@ class SandboxManager:
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._run_meta: dict[str, dict[str, Any]] = {}
         self._run_gate = asyncio.Semaphore(
-            max(1, int(settings.sandbox_max_concurrent_openclaw_runs))
+            max(1, int(settings.sandbox_max_concurrent_runs))
         )
         # Serializes the active-run check and run registration in
         # run_team_task; the semaphore above only bounds execution, so
@@ -380,7 +371,7 @@ class SandboxManager:
         task: str,
         agent_names: list[str] | None = None,
     ) -> str:
-        """Start an OpenClaw task for the assigned team inside this sandbox.
+        """Start a Hermes task for the assigned team inside this sandbox.
 
         Returns the run_id. If a run is already active in the sandbox, that
         existing run_id is returned (re-broadcasting `sandbox_task_started`
@@ -566,9 +557,9 @@ class SandboxManager:
     ) -> None:
         try:
             queued_message = (
-                "Queued for OpenClaw capacity "
-                f"({settings.sandbox_max_concurrent_openclaw_runs} concurrent run"
-                f"{'' if settings.sandbox_max_concurrent_openclaw_runs == 1 else 's'} allowed)."
+                "Queued for sandbox run capacity "
+                f"({settings.sandbox_max_concurrent_runs} concurrent run"
+                f"{'' if settings.sandbox_max_concurrent_runs == 1 else 's'} allowed)."
             )
             await self._broadcast_progress(
                 run_id=run_id,
@@ -898,105 +889,10 @@ class SandboxManager:
         agent: Agent,
         prior_turns: list[dict[str, str]] | None = None,
     ) -> tuple[Agent, dict[str, Any]]:
-        if agent.runtime == "hermes":
-            meta = self._run_meta.get(run_id)
-            if meta is not None:
-                skill_status = meta.setdefault("skill_status", {})
-                skill_status[agent.name] = {
-                    "runtime": "hermes",
-                    "success": bool(settings.hermes_command.strip()),
-                    "requested": [],
-                    "ready": ["hermes"] if settings.hermes_command.strip() else [],
-                    "missing": [] if settings.hermes_command.strip() else ["hermes_command"],
-                }
-            await self._broadcast_progress(
-                run_id=run_id,
-                sandbox_name=sandbox_name,
-                agent=agent.name,
-                phase="hermes",
-                message=f"Running {agent.name}'s Hermes crab turn in {short_sandbox_name(sandbox_name)}.",
-            )
-            result = await run_hermes(
-                task,
-                sandbox_name=sandbox_name,
-                agent_name=agent.name,
-                role_label=agent.role,
-                personality=getattr(agent, "personality", None),
-                working_dir=f"{DEFAULT_RUNS_WORKDIR}/{run_id}/{agent.claw_id}",
-                timeout_seconds=settings.hermes_timeout_seconds,
-            )
-            return agent, result
-
-        await self._broadcast_progress(
-            run_id=run_id,
-            sandbox_name=sandbox_name,
-            agent=agent.name,
-            phase="profile",
-            message=f"Preparing {agent.name}'s OpenClaw profile in this sandbox.",
-        )
-        openclaw_model = f"inference/{settings.nemoclaw_model or settings.llm_model}"
-        roster_entry = cluster_roster.entry_for_agent(agent.name)
-        if roster_entry is not None:
-            wired = await cluster_roster.ensure_sandbox_model(sandbox_name, roster_entry)
-            if wired.get("ok"):
-                openclaw_model = roster_entry.openclaw_model_ref
-                await self._broadcast_progress(
-                    run_id=run_id,
-                    sandbox_name=sandbox_name,
-                    agent=agent.name,
-                    phase="model",
-                    message=(
-                        f"{agent.name} runs on {roster_entry.label}"
-                        f"{' @ ' + roster_entry.node if roster_entry.node else ''}."
-                    ),
-                )
-            else:
-                logger.warning(
-                    "Roster model %s unavailable in %s for %s: %s — using default",
-                    roster_entry.id, sandbox_name, agent.name, wired.get("error"),
-                )
-        meta = self._run_meta.get(run_id)
-        if meta is not None:
-            meta.setdefault("agent_models", {})[agent.name] = openclaw_model
-        ensure_result = await ensure_openclaw_agent(
-            sandbox_name=sandbox_name,
-            claw_id=agent.claw_id,
-            display_name=agent.name,
-            model=openclaw_model,
-            skills=list(agent.openclaw_skills),
-            working_dir=f"{DEFAULT_RUNS_WORKDIR}/{run_id}/{agent.claw_id}",
-            timeout_seconds=settings.openclaw_profile_timeout_seconds,
-        )
-        meta = self._run_meta.get(run_id)
-        if meta is not None:
-            skill_status = meta.setdefault("skill_status", {})
-            skill_status[agent.name] = {
-                "claw_id": agent.claw_id,
-                "success": bool(ensure_result.get("success")),
-                "requested": ensure_result.get("skills_requested", []),
-                **(ensure_result.get("skill_status") or {}),
-            }
-        if not ensure_result.get("success"):
-            logger.warning(
-                "OpenClaw agent profile ensure failed: sandbox=%s agent=%s output=%s",
-                sandbox_name,
-                agent.name,
-                str(ensure_result.get("output", ""))[:300],
-            )
-        relay_note = (
-            f" — building on {len(prior_turns)} teammate turn{'s' if len(prior_turns) != 1 else ''}"
-            if prior_turns else ""
-        )
-        await self._broadcast_progress(
-            run_id=run_id,
-            sandbox_name=sandbox_name,
-            agent=agent.name,
-            phase="openclaw",
-            message=f"Running {agent.name}'s OpenClaw turn in {short_sandbox_name(sandbox_name)}{relay_note}.",
-        )
-        # Forward each stderr/stdout line to a sandbox_console WS event so
-        # the Task Monitor can render a live trace of what OpenClaw's
-        # subprocess is doing. Cheap, observable proof the run is real.
+        """Run one agent's Hermes turn inside the sandbox (relay step)."""
+        # Forward each console line to a sandbox_console WS event so the Task
+        # Monitor renders a live trace of Hermes' tool calls. Cheap,
+        # observable proof the run is real.
         async def emit_console(stream: str, line: str) -> None:
             timestamp = datetime.now().isoformat()
             meta = self._run_meta.get(run_id)
@@ -1024,54 +920,74 @@ class SandboxManager:
                 "timestamp": timestamp,
             })
 
-        result = await run_openclaw(
+        relay_note = (
+            f" — building on {len(prior_turns)} teammate turn{'s' if len(prior_turns) != 1 else ''}"
+            if prior_turns else ""
+        )
+
+        await self._broadcast_progress(
+            run_id=run_id,
+            sandbox_name=sandbox_name,
+            agent=agent.name,
+            phase="profile",
+            message=f"Preparing {agent.name}'s Hermes profile in this sandbox.",
+        )
+        result = await run_agent_turn(
+            agent,
             task,
-            claw_id=agent.claw_id,
             sandbox_name=sandbox_name,
             working_dir=f"{DEFAULT_RUNS_WORKDIR}/{run_id}/{agent.claw_id}",
-            timeout_seconds=settings.openclaw_turn_timeout_seconds,
-            require_sandbox=True,
-            display_name=agent.name,
-            role_label=agent.role,
-            personality=getattr(agent, "personality", None),
-            tools=list(agent.tools),
-            speech_language=self._reef_state.speech_language,
             prior_turns=prior_turns or None,
-            session_id=f"{run_id}-{agent.claw_id}",
+            speech_language=self._reef_state.speech_language,
             on_chunk=emit_console,
+            on_progress=self._hermes_progress(run_id, sandbox_name, agent, relay_note),
         )
-        # Local models occasionally end a tool loop with a narration-only
-        # turn ("Let me create the file...") and OpenClaw reports "Agent
-        # couldn't generate a response". Nudge once in the SAME session so the
-        # agent keeps its context and finishes the work.
-        if _looks_like_empty_turn(result):
-            await self._broadcast_progress(
-                run_id=run_id,
-                sandbox_name=sandbox_name,
-                agent=agent.name,
-                phase="retry",
-                message=f"{agent.name} stalled mid-task; nudging once to finish.",
+        profile = result.get("profile") if isinstance(result.get("profile"), dict) else {}
+        meta = self._run_meta.get(run_id)
+        if meta is not None:
+            meta.setdefault("agent_models", {})[agent.name] = result.get("model_ref")
+            meta.setdefault("skill_status", {})[agent.name] = {
+                "runtime": "hermes",
+                "claw_id": agent.claw_id,
+                "success": bool(profile.get("success")),
+                "requested": profile.get("skills_requested") or [],
+                "ready": profile.get("skills_ready") or [],
+                "needs_setup": [],
+                "installed": [],
+                "missing": profile.get("skills_missing") or [],
+                "install_failed": [],
+            }
+        if not profile.get("success"):
+            logger.warning(
+                "Hermes profile setup failed: sandbox=%s agent=%s error=%s",
+                sandbox_name, agent.name, str(profile.get("error") or "")[:300],
             )
-            retry = await run_openclaw(
-                "Continue and finish your part of the task now: run any remaining "
-                "commands, then reply with the final result.",
-                claw_id=agent.claw_id,
-                sandbox_name=sandbox_name,
-                working_dir=f"{DEFAULT_RUNS_WORKDIR}/{run_id}/{agent.claw_id}",
-                timeout_seconds=settings.openclaw_turn_timeout_seconds,
-                require_sandbox=True,
-                display_name=agent.name,
-                role_label=agent.role,
-                personality=getattr(agent, "personality", None),
-                tools=list(agent.tools),
-                speech_language=self._reef_state.speech_language,
-                prior_turns=None,
-                session_id=f"{run_id}-{agent.claw_id}",
-                on_chunk=emit_console,
-            )
-            if not _looks_like_empty_turn(retry):
-                result = retry
         return agent, result
+
+    def _hermes_progress(
+        self,
+        run_id: str,
+        sandbox_name: str,
+        agent: Agent,
+        relay_note: str,
+    ) -> Callable[[str, str], Awaitable[None]]:
+        """Progress callback for run_agent_turn: forwards phases to the UI and
+        announces the turn itself once the profile + model are in place."""
+
+        async def cb(phase: str, message: str) -> None:
+            if phase == "profile":
+                return  # already announced by the caller
+            if phase == "hermes":
+                message = (
+                    f"Running {agent.name}'s Hermes turn in "
+                    f"{short_sandbox_name(sandbox_name)}{relay_note}."
+                )
+            await self._broadcast_progress(
+                run_id=run_id, sandbox_name=sandbox_name, agent=agent.name,
+                phase=phase, message=message,
+            )
+
+        return cb
 
     async def _record_agent_result(
         self,
@@ -1094,7 +1010,7 @@ class SandboxManager:
 
         # Surface attempted violations — when an agent tried to reach a tool /
         # host / file the sandbox blocked. Today these show up as substrings
-        # in the OpenClaw subprocess output. If we see one, fire a visible
+        # in the Hermes turn output. If we see one, fire a visible
         # sandbox_violation event so the UI can render it as a red row.
         await self._detect_and_broadcast_violations(
             run_id=run_id,
@@ -1141,7 +1057,7 @@ class SandboxManager:
                 errors.pop(agent.name, None)
             else:
                 errors[agent.name] = output
-                meta["failure_kind"] = meta.get("failure_kind") or result.get("failure_kind") or diagnostics.get("failure_kind") or "openclaw_failed"
+                meta["failure_kind"] = meta.get("failure_kind") or result.get("failure_kind") or diagnostics.get("failure_kind") or "hermes_failed"
                 meta["failure_detail"] = meta.get("failure_detail") or failure_detail or output
                 if result.get("timed_out") or diagnostics.get("timed_out"):
                     meta["timed_out"] = True
@@ -1187,6 +1103,11 @@ class SandboxManager:
             "session_id": result.get("session_id"),
             "execution_mode": result.get("execution_mode"),
             "runtime": agent.runtime,
+            "model": (result.get("diagnostics") or {}).get("model") if isinstance(result.get("diagnostics"), dict) else None,
+            "model_ref": result.get("model_ref"),
+            "api_calls": (result.get("diagnostics") or {}).get("api_calls") if isinstance(result.get("diagnostics"), dict) else None,
+            "tool_calls": (result.get("diagnostics") or {}).get("tool_calls") if isinstance(result.get("diagnostics"), dict) else None,
+            "nudged": bool((result.get("diagnostics") or {}).get("nudged")) if isinstance(result.get("diagnostics"), dict) else False,
             "failure_kind": result.get("failure_kind") or diagnostics.get("failure_kind"),
             "failure_detail": result.get("failure_detail") or diagnostics.get("failure_detail"),
             "timed_out": bool(result.get("timed_out") or diagnostics.get("timed_out")),
@@ -1196,7 +1117,7 @@ class SandboxManager:
 
     # Patterns that indicate an agent tried to invoke a tool / host / file
     # the sandbox or its per-agent filter denied. These are matched against
-    # the raw OpenClaw subprocess output and surfaced over WS so the UI can
+    # the raw Hermes turn output and surfaced over WS so the UI can
     # render them as visible "attempted violation" events.
     _VIOLATION_PATTERNS = [
         (r"blocked by allowlist", "Blocked by policy allowlist", "policy"),
