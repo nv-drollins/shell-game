@@ -1,22 +1,24 @@
-# NemoClaw Reef — demo script (two-Spark cluster)
+# Shell Game — demo script (two-Spark cluster, Hermes agents)
 
 A 5–8 minute walkthrough (timings measured live below). Each beat shows one real capability. Nothing here is
-simulated: agents are OpenClaw runtimes inside NemoClaw/OpenShell sandboxes,
+simulated: agents are Hermes Agent runtimes inside NemoClaw/OpenShell sandboxes,
 code actually executes, network denials are enforced by OpenShell, and the
 GPU bars are live `nvidia-smi` from both Sparks.
 
 ## How it works (the 30-second explanation)
 
-- **Lobsters are agent profiles** (Clawdia = researcher, Shelldon = analyst,
+- **The crabs are agent profiles** (Clawdia = researcher, Shelldon = analyst,
   Coraline = critic, Reefus = planner, Pearl = writer, Snips = coder,
   Captain Claw = lead). They aren't tied to a sandbox.
-- **The four huts are real sandboxes** (`nemoclaw-clawdia/-captain/-pearl/-snips`).
-  Each one is an isolated Debian container on Spark 1 with its own
-  filesystem and network policy. Drop lobsters into a hut to form a team.
-  That team runs as real OpenClaw agents inside it, taking turns as a relay
-  where each agent sees its teammates' output.
-- **Each lobster runs on its own model on either Spark** (cluster panel, top
-  right; ring colour on the map):
+- **The four huts are real sandboxes** (`shell-clawdia/-captain/-pearl/-snips`).
+  Each one is an isolated Debian container on Spark 1 running **Hermes
+  Agent**, with its own filesystem and network policy. Drop agents into a hut
+  to form a team. Each agent is its own **Hermes profile** in that sandbox,
+  and the team takes turns as a relay where each agent sees its teammates'
+  output.
+- **Each agent runs on its own model on either Spark** (cluster panel, top
+  right; ring colour on the map). The model lives in that agent's Hermes
+  profile, so the pin is real, not cosmetic:
   - 🟢 Qwen3.6 35B on Spark 1: Reefus, Pearl, Captain Claw
   - 🔵 Nemotron 3.5 Lightning on Spark 2: Clawdia, Shelldon, Coraline
   - 🩷 Qwen3-Coder 30B on Spark 2: Snips
@@ -29,13 +31,20 @@ GPU bars are live `nvidia-smi` from both Sparks.
 - **Idle chatter:** between tasks, lobsters wander and chat on their own
   models. That's ambient life, not the demo itself.
 
+> **Run the UI on a laptop, not on the head Spark.** The head's GB10 is busy
+> serving Qwen3.6 (~95% during tasks), and a browser on the same box makes the
+> WebGL reef stutter. On any laptop on the same network, open
+> `http://<head-address>:4454` — it's smooth there, and you can leave a
+> terminal on the Spark for `./reef status`.
+
 ## Before visitors (2 min)
 
 1. `./reef status`. vllm, backend and frontend should be UP, and all 4
    sandboxes live.
-2. Open `http://<head-address>:4454` and click **Demo Ready**. It runs the
-   readiness checks. `Hermes command not configured` is the only expected
-   warning.
+2. Open `http://<head-address>:4454` **from a separate laptop** (see below)
+   and click **Demo Ready**. Every check should be green — including
+   **Hermes Agent runtime**, which verifies all four reef sandboxes really are
+   Hermes sandboxes.
 3. The cluster panel should show both Sparks with temperature and power
    readings (not "offline") and every model row reading `idle`.
 4. Optional: run **Relay Check** once as a warm-up so the first visitor
@@ -53,8 +62,8 @@ role, its skills, and **Model · runs on**.
 
 ### Beat 2: A cross-Spark team builds something real (2–3 min) ★ the money shot
 1. **Sandboxes → Open**. Drag **Clawdia**, **Snips** and **Captain Claw**
-   onto one hut. That's three agents on three different models across two
-   Sparks.
+   onto one hut. That's three Hermes profiles on three different models across
+   two Sparks, all in one sandbox.
 2. Open the hut (Task Monitor) and paste:
    > Clawdia: list 3 facts about the Fibonacci sequence. Snips: write fib.py
    > that prints the first 15 Fibonacci numbers, run it with python3, and show
@@ -72,15 +81,16 @@ Faster alternative: the **Build Web App** quick start. The team writes
 ### Beat 3: Hot-swap a model live (30 s)
 Click **Snips**, then under **Model · runs on** pick **Nemotron**. The chip moves
 rows and the ring changes colour.
-> "Model choice is per-agent and live. The next turn runs on the new model,
-> no restart."
+> "Model choice is per-agent and live. Reef rewrites that agent's Hermes
+> profile, so the next turn runs on the new model — no restart, no rebuild."
 
 Swap it back to Qwen-Coder afterwards.
 
 ### Beat 4: Safety, deny → approve (1–2 min)
 1. In the Task Monitor, **Quick starts → Policy Walk → Run**. The agent tries
    to `curl` an NVIDIA site that isn't in its policy.
-2. OpenShell blocks it, and the agent reports the error honestly.
+2. OpenShell blocks it, and the agent reports the error honestly (Hermes'
+   terminal tool shows the real `curl` failure / `policy_denied`).
 3. Open **Policies**. The blocked host appears as a proposed rule.
    **Approve** it.
 4. **Retry last**. The same command now returns `HTTP 200`.
@@ -93,9 +103,9 @@ Swap it back to Qwen-Coder afterwards.
 Three teams run at once and can't see each other's files or reach each other's network. Full script, prompts and pre-show check: [agents-and-sandboxes.md §3](agents-and-sandboxes.md#3-demo-beat-two-teams-two-sandboxes-zero-crosstalk-2-min).
 
 ### Beat 5: Let the visitor drive (open-ended)
-- **Build a Claw** (settings explained in [agents-and-sandboxes.md](agents-and-sandboxes.md)): the visitor designs a lobster (name, archetype, skills,
-  mission, hat) and it spawns into the reef. Then pick its model in the
-  detail card.
+- **Build a Crab** (settings explained in [agents-and-sandboxes.md](agents-and-sandboxes.md)): the visitor designs an agent (name, archetype, Hermes
+  skills, mission, hat) and it spawns into the reef as its own Hermes profile.
+  Then pick its model in the detail card.
 - **Squads** (sandbox dock) deploy a preset team plus its policies in one
   click. **Code Squad** puts Snips and Shelldon together, both on Spark 2.
 - Or just type a question into **Ask the team** at the bottom. Free
@@ -121,7 +131,7 @@ opens it. That is the demo.
 
 ### Tips from the rehearsal
 - Run **one sandbox task at a time**. Reef queues concurrent team runs
-  (`SANDBOX_MAX_CONCURRENT_OPENCLAW_RUNS`, set to 2 here). A second run
+  (`SANDBOX_MAX_CONCURRENT_RUNS`, set to 2 here). A second run
   started mid-demo waits, and then looks slow.
 - When you want real code, say **"run it with python3 and paste the
   output"**. Snips reliably does it, and the file shows up under Run
@@ -178,8 +188,12 @@ relay has a clear order.
 
 ## Operator talking points / FAQ
 - *"Is the code really running?"* Yes, as a non-root `sandbox` user in
-  Debian 13 inside OpenShell. The Task Monitor **Console** tab streams the
-  real `openclaw` output.
+  Debian 13 inside OpenShell. The Task Monitor **Console** tab streams Hermes'
+  real tool calls as they happen (`write_file`, `$ python3 …`), and **Run
+  artifacts** downloads the file it made.
+- *"What is Hermes?"* Hermes Agent, the open-source agent from Nous Research.
+  NemoClaw ships a sandbox image for it, so each of our agents is a Hermes
+  profile — its own identity, skills and model — inside the isolated box.
 - *"Why is Spark 2 memory at ~80%?"* Two resident 30B-class models, each with
   its KV cache reserved up front. That's static, not a leak.
 - *"How do sandboxes reach Spark 2 safely?"* A custom OpenShell preset
@@ -195,6 +209,7 @@ relay has a clear order.
 |---|---|
 | Cluster card says `offline` | That node's SSH or telemetry isn't answering. The models may still be fine: `curl <node>:8000/v1/models`. |
 | A model row says `down` | `ssh <node> docker ps`. Containers auto-restart. Check `docker logs reef-nemotron`/`reef-coder`/`reef-vllm`. |
-| Lobster answers but never ran code | That sandbox isn't Ready: `openshell sandbox list`, then `./reef up`. |
+| An agent answers but never ran code | That sandbox isn't Ready: `openshell sandbox list`, then `./reef up`. |
+| Demo Ready says **Sandbox is not running Hermes Agent** | A same-named OpenClaw sandbox is in the way. `./reef up` replaces it; otherwise `nemoclaw <name> destroy --yes` then `./reef up`. |
 | Reef chatter went silent | `./reef down && ./reef up` (models stay up). |
 | Anything else | `./reef status`, then **Demo Ready** in the header. |

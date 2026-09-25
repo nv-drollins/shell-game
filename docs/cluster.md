@@ -1,14 +1,14 @@
 # Two-Spark cluster mode
 
 Every reef agent can be pinned to its own model, served on either DGX Spark.
-The pin covers the agent's reef chat **and** its OpenClaw turns inside the
+The pin covers the agent's reef chat **and** its Hermes turns inside the
 NemoClaw sandbox. The sandboxes still run on the head node; only inference
 goes across the network.
 
 ```text
 Spark 1 (head)                                 Spark 2 (worker)
   reef backend :8001 / UI :4454                  reef-nemotron  :8000  Nemotron 3.5 Lightning 30B NVFP4 (+DSpark spec-decode)
-  4 NemoClaw sandboxes ──── scoped egress ─────► reef-coder     :8010  Qwen3-Coder 30B-A3B FP8
+  4 NemoClaw Hermes sandboxes ─ scoped egress ─► reef-coder     :8010  Qwen3-Coder 30B-A3B FP8
   reef-vllm :8000 Qwen3.6 35B-A3B NVFP4 ◄── inference.local (gateway route)
 ```
 
@@ -40,9 +40,18 @@ after the first download.
   1. applies a scoped custom egress preset `reef-model-<id>`, which allows
      only `GET /v1/models` and `POST /v1/chat/completions` on that host:port
      (`nemoclaw policy-add --from-file … --trusted-private-host`);
-  2. registers the model as an OpenClaw provider (`reef-<id>`) in the
-     sandbox's `openclaw.json`;
-  3. pins the agent's OpenClaw profile to `reef-<id>/<model>`.
+  2. writes the model into the agent's **Hermes profile** inside the sandbox
+     (`/sandbox/.hermes/profiles/<agent>/config.yaml`) as
+     `providers.reef-<id>` plus `model.provider: custom:reef-<id>`, with
+     `extra_body.chat_template_kwargs` for thinking-off.
+
+  Step 2 is what actually routes the traffic. Passing `--provider/--model` on
+  the `hermes` command line does **not** work inside a managed NemoClaw
+  sandbox: the wrapper rewrites it onto the gateway's shared
+  `inference.local` route, so every agent would run on the head model.
+  Verified with per-model vLLM `request_success_total` counters on both
+  Sparks, and by removing the egress preset (the turn then fails
+  `policy_denied`).
 - To reassign an agent live, click it (or its chip in the cluster panel), then
   go to **Model · runs on**. The API equivalent is
   `POST /cluster/assign {agent, model_id}`.
@@ -52,7 +61,10 @@ after the first download.
 
 ## Version pin
 
-Keep **nemoclaw v0.0.124** (in-sandbox OpenClaw 2026.7.1). v0.0.129 ships
-OpenClaw 2026.9.1, which moved `agents.list` → `agents.entries` and disables
-gateway config reload. Reef's per-run agent creation then fails with "unknown
-agent id" / "config is invalid".
+Keep **nemoclaw v0.0.124** — it ships the Hermes Agent 0.20.6 sandbox image
+(`ghcr.io/nvidia/nemoclaw/hermes-sandbox`) this demo is tested against, and
+the `hermes-cli-adapter-v1` contract its wrapper uses. Later NemoClaw
+releases are untested here; if you move the pin, re-check that (a) a profile
+with `model.provider: custom:<name>` still reaches that provider's base URL,
+and (b) `hermes -z --resume <session>` still resumes (Reef's stalled-turn
+nudge depends on it).

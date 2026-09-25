@@ -13,7 +13,7 @@ reaches real websites), and everything also works with no internet at all.
 | Model weights: Qwen3.6-35B NVFP4 | ~22 GB | head |
 | Model weights: Nemotron 3.5 Lightning + DSpark drafter, Qwen3-Coder 30B FP8 | ~53 GB | worker |
 | vLLM image `vllm/vllm-openai:v0.30.0` (zstd) | ~9 GB | both |
-| NemoClaw sandbox image (pinned digest) + its image catalog | ~0.7 GB | head |
+| NemoClaw **Hermes** sandbox image (pinned digest) + its image catalog | ~2.7 GB | head |
 | Node 22, NemoClaw v0.0.124 (pre-built), OpenShell 0.0.116 | ~0.4 GB | head |
 | Backend Python wheels, frontend `node_modules` | ~0.1 GB | head |
 | Repo (git bundle + working tree), `MANIFEST.sha256` | small | head |
@@ -29,14 +29,15 @@ On the head Spark of a working install, i.e. after `./install.sh` has
 succeeded online:
 
 ```bash
-cd ~/claw-and-order
-scripts/offline/make-bundle.sh /media/$USER/<USB-LABEL>/claw-and-order-offline
+cd ~/shell-game
+scripts/offline/make-bundle.sh /media/$USER/<USB-LABEL>/shell-game-offline
 ```
 
 - It pulls the worker's two models from the worker over SSH, so you don't
   have to touch the worker.
-- It snapshots NemoClaw's sandbox-image catalog. This needs internet, which
-  you have at home.
+- It snapshots NemoClaw's sandbox-image catalog and saves the **Hermes**
+  sandbox image it pins (`catalog["hermes"]`). This needs internet, which you
+  have at home.
 - It writes `MANIFEST.sha256` with a checksum for every file.
 - **First build:** ~25–40 min, mostly compressing the vLLM image and copying
   weights. **Refresh:** re-run the same command; unchanged images and models
@@ -52,14 +53,17 @@ head→worker, `zstd`/`rsync` (stock on DGX OS). No sudo.
 Plug the USB drive into the **head** Spark:
 
 ```bash
-cd /media/$USER/<USB-LABEL>/claw-and-order-offline
+cd /media/$USER/<USB-LABEL>/shell-game-offline
 ./install-offline.sh          # asks for the worker Spark's address
 ```
 
 It runs in four steps:
 1. **Verifies** every file against `MANIFEST.sha256`, so a bad copy fails
    right away instead of halfway through (a few minutes on a fast drive).
-2. **Installs the app** to `~/claw-and-order`.
+2. **Installs the app** to `~/shell-game`, then resets every tracked file's
+   mode to what git records (an exFAT/FAT drive has no Unix permissions, so
+   files arrive `755` and `git status` would otherwise show the whole tree as
+   modified).
 3. **Sends the worker its share** (vLLM image + its 2 models, ~62 GB). You
    don't need a second drive. It automatically uses the Sparks' direct
    **200 GbE ConnectX link** when present (~380 MB/s, about 3 min) and falls
@@ -107,6 +111,23 @@ that is still what happens whenever GHCR is reachable. The bundle also
 captures that exact resolution (a signed-digest catalog) at build time as a
 fallback for when it isn't.
 Reef passes it to `nemoclaw onboard --temp-managed-runtime-catalog`, set via
-`NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG` in `backend/.env`. The sandbox image
-with that digest is pre-loaded from the bundle. Nothing is fetched and
-nothing is rebuilt.
+`NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG` in `backend/.env`. The image it names is
+the **Hermes** sandbox (`ghcr.io/nvidia/nemoclaw/hermes-sandbox@sha256:…`),
+pre-loaded from the bundle, and every sandbox is created with
+`nemoclaw onboard --agent hermes`. Nothing is fetched and nothing is rebuilt.
+
+**Docker's containerd image store detail:** an image saved by digest loads
+back *unnamed*, so `repo@sha256:…` would no longer resolve and NemoClaw would
+try to pull. `restore-host-tools.sh` re-tags the loaded ID into the same
+repository after `docker load`, which restores the digest reference (the
+digest is the content, so it's the same image).
+
+**Hermes skills are already inside that image** (plan,
+test-driven-development, grounded-citations, xlsx, …), which is why an agent's
+skills work with no network at all: Reef copies them from
+`/sandbox/.hermes/skills` into the agent's own profile.
+
+**Hermes' web-search toolset stays off** in sandbox turns — it needs a search
+API key. Agents reach the web with `curl` through an approved OpenShell rule,
+so Beat 4 behaves identically online and offline (offline, the approved
+request simply can't reach the site).

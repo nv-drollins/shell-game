@@ -1,6 +1,6 @@
 # Booth Runbook
 
-Operating NemoClaw Reef at a physical venue. Do the README Quickstart first —
+Operating Shell Game at a physical venue. Do the README install first —
 this page only covers what's different about a booth.
 
 ## Before the venue
@@ -12,18 +12,22 @@ this page only covers what's different about a booth.
   (npm/PyPI/ghcr/nvidia.com), docker, and the model endpoint. Sort out any
   UNREACHABLE line before anything else (`HTTPS_PROXY=...` or an allowlist).
 - Visitors' browsers reach the UI at `http://<station-ip>:4454`, so the
-  station must be reachable from the booth LAN/VPN. Ports used: model `:8000`
+  station must be reachable from the booth LAN/VPN. **Drive the demo from a
+  separate laptop**, not from a browser on the head Spark: its GB10 is busy
+  serving the model and the WebGL reef stutters there. Ports used: model `:8000`
   (local vLLM only) · backend `:8001` · frontend `:4454` · OpenShell gateway
   `:8080` (internal — sandbox egress control; nothing to configure).
 
 ## Daily start
 
 ```bash
-cd Lobster-Agents && git pull --ff-only
-# (local-model stations only) CUDA_VISIBLE_DEVICES=<gpu> ./reef vllm
+cd ~/shell-game && git pull --ff-only
 ./reef up
-./reef status        # everything UP, sandboxes live
+./reef status        # everything UP, 4 Hermes sandboxes live
 ```
+
+Then click **Demo Ready** in the UI header: the **Hermes Agent runtime**
+check confirms all four reef sandboxes really are Hermes sandboxes.
 
 ## Between visitors
 
@@ -39,6 +43,8 @@ requests.
 
 - `docker ps` may show sandbox containers as "unhealthy" — cosmetic; they are
   Ready and work.
+- A sandbox's Hermes state (profiles, sessions, skills) lives at
+  `/sandbox/.hermes` inside it; **Reset Booth** clears workspaces, not that.
 - If ambient reef chatter goes silent, restart the app tiers with
   `./reef down && ./reef up` (backend + frontend; the model server stays
   up — don't touch it).
