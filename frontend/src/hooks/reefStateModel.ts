@@ -21,13 +21,13 @@ import { DEFAULT_AGENT_POSITIONS } from "../utils/sprites";
 
 export function createInitialState(): ReefState {
   const defaultAgents: AgentInfo[] = [
-    { name: "Clawdia", role: "researcher", species: "lobster", runtime: "openclaw", state: "idle", location: "break_room", position: DEFAULT_AGENT_POSITIONS.Clawdia, current_task: null, claw_id: CLAW_METADATA.Clawdia.clawId },
-    { name: "Shelldon", role: "analyst", species: "lobster", runtime: "openclaw", state: "idle", location: "war_room", position: DEFAULT_AGENT_POSITIONS.Shelldon, current_task: null, claw_id: CLAW_METADATA.Shelldon.clawId },
-    { name: "Coraline", role: "critic", species: "lobster", runtime: "openclaw", state: "idle", location: "lobby", position: DEFAULT_AGENT_POSITIONS.Coraline, current_task: null, claw_id: CLAW_METADATA.Coraline.clawId },
-    { name: "Reefus", role: "planner", species: "lobster", runtime: "openclaw", state: "idle", location: "break_room", position: DEFAULT_AGENT_POSITIONS.Reefus, current_task: null, claw_id: CLAW_METADATA.Reefus.clawId },
-    { name: "Pearl", role: "writer", species: "lobster", runtime: "openclaw", state: "idle", location: "lobby", position: DEFAULT_AGENT_POSITIONS.Pearl, current_task: null, claw_id: CLAW_METADATA.Pearl.clawId },
-    { name: "Snips", role: "coder", species: "lobster", runtime: "openclaw", state: "idle", location: "war_room", position: DEFAULT_AGENT_POSITIONS.Snips, current_task: null, claw_id: CLAW_METADATA.Snips.clawId },
-    { name: "Captain Claw", role: "lead", species: "lobster", runtime: "openclaw", state: "idle", location: "war_room", position: DEFAULT_AGENT_POSITIONS["Captain Claw"], current_task: null, claw_id: CLAW_METADATA["Captain Claw"].clawId },
+    { name: "Clawdia", role: "researcher", species: "crab", runtime: "hermes", state: "idle", location: "break_room", position: DEFAULT_AGENT_POSITIONS.Clawdia, current_task: null, claw_id: CLAW_METADATA.Clawdia.clawId },
+    { name: "Shelldon", role: "analyst", species: "crab", runtime: "hermes", state: "idle", location: "war_room", position: DEFAULT_AGENT_POSITIONS.Shelldon, current_task: null, claw_id: CLAW_METADATA.Shelldon.clawId },
+    { name: "Coraline", role: "critic", species: "crab", runtime: "hermes", state: "idle", location: "lobby", position: DEFAULT_AGENT_POSITIONS.Coraline, current_task: null, claw_id: CLAW_METADATA.Coraline.clawId },
+    { name: "Reefus", role: "planner", species: "crab", runtime: "hermes", state: "idle", location: "break_room", position: DEFAULT_AGENT_POSITIONS.Reefus, current_task: null, claw_id: CLAW_METADATA.Reefus.clawId },
+    { name: "Pearl", role: "writer", species: "crab", runtime: "hermes", state: "idle", location: "lobby", position: DEFAULT_AGENT_POSITIONS.Pearl, current_task: null, claw_id: CLAW_METADATA.Pearl.clawId },
+    { name: "Snips", role: "coder", species: "crab", runtime: "hermes", state: "idle", location: "war_room", position: DEFAULT_AGENT_POSITIONS.Snips, current_task: null, claw_id: CLAW_METADATA.Snips.clawId },
+    { name: "Captain Claw", role: "lead", species: "crab", runtime: "hermes", state: "idle", location: "war_room", position: DEFAULT_AGENT_POSITIONS["Captain Claw"], current_task: null, claw_id: CLAW_METADATA["Captain Claw"].clawId },
   ];
 
   return {
@@ -243,21 +243,21 @@ export function normalizeAgentSnapshot(
   const tools = Array.isArray(raw.tools)
     ? (raw.tools as unknown[]).filter((t): t is string => typeof t === "string")
     : undefined;
-  const openclaw_skills = Array.isArray(raw.openclaw_skills)
-    ? (raw.openclaw_skills as unknown[]).filter(
+  const hermes_skills = Array.isArray(raw.hermes_skills)
+    ? (raw.hermes_skills as unknown[]).filter(
         (t): t is string => typeof t === "string",
       )
     : undefined;
   return {
     name,
     role,
-    species: raw.species === "crab" ? "crab" : "lobster",
-    runtime: typeof raw.runtime === "string" ? raw.runtime : "openclaw",
+    species: raw.species === "lobster" ? "lobster" : "crab",
+    runtime: typeof raw.runtime === "string" ? raw.runtime : "hermes",
     state,
     location,
     position,
     current_task: (raw.current_task as string | null | undefined) ?? null,
-    openclaw_capable: Boolean(raw.openclaw_capable ?? true),
+    hermes_capable: Boolean(raw.hermes_capable ?? true),
     claw_id: (raw.claw_id as string | undefined) ?? CLAW_METADATA[name]?.clawId,
     sandbox_name:
       typeof raw.sandbox_name === "string" ? raw.sandbox_name : undefined,
@@ -266,7 +266,7 @@ export function normalizeAgentSnapshot(
     connect_command:
       typeof raw.connect_command === "string" ? raw.connect_command : undefined,
     tools,
-    openclaw_skills,
+    hermes_skills,
     model_id: typeof raw.model_id === "string" ? raw.model_id : null,
     // User-picked shell color from the Build a Claw form. Without this,
     // the map falls back to the name-keyed palette and every spawned

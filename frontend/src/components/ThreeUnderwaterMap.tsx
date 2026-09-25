@@ -154,7 +154,7 @@ function updateSandboxLookups(sandboxes: NemoClawSandbox[] | undefined): RoomDef
     ROOM_BY_SANDBOX[sandbox.name] = homeRoom;
     rooms.push({
       id: homeRoom,
-      label: sandbox.display_name || sandbox.name.replace(/^nemoclaw-/, "").replace(/-/g, " "),
+      label: sandbox.display_name || sandbox.name.replace(/^(shell|nemoclaw)-/, "").replace(/-/g, " "),
       x: 0,
       y: 0,
       w: 8,

@@ -75,7 +75,7 @@ function warningAction(check: DemoReadinessCheck) {
     return "Avoid scenarios that need the missing credential, or configure it before asking agents to use that service.";
   }
   if (check.id === "hermes") {
-    return "Show crabs visually, then use Lobsters only for executable OpenClaw task runs.";
+    return "Run ./reef up so every reef sandbox is a NemoClaw Hermes sandbox.";
   }
   return "Proceed only if this warning is expected for the demo path.";
 }
@@ -135,9 +135,7 @@ export default function DemoReadinessPanel({
       ? "Run a readiness check."
       : grouped.fail.length > 0
         ? `Fix ${grouped.fail[0].label}: ${grouped.fail[0].detail}`
-        : grouped.warn.some((check) => check.id === "hermes")
-          ? "Demo OpenClaw lobsters first; crabs are visual until Hermes is configured."
-          : grouped.warn.length > 0
+        : grouped.warn.length > 0
             ? "Proceed, but call out the listed warnings during the demo."
             : "Start with Relay Check, then show policies and generated accessories.";
 

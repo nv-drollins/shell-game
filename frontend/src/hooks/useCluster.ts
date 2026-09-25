@@ -8,7 +8,7 @@ export interface RosterModel {
   model: string;
   sandbox: string;
   color: string;
-  openclaw_model: string;
+  model_ref: string;
 }
 
 export interface ClusterNode {

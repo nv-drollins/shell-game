@@ -21,7 +21,7 @@ export default function AgentChip({
 }: AgentChipProps) {
   const color = AGENT_COLORS[agent.name] ?? "#94a3b8";
   const speciesLabel = agent.species === "crab" ? "Crab" : "Lobster";
-  const runtimeLabel = agent.runtime === "hermes" ? "Hermes" : "OpenClaw";
+  const runtimeLabel = "Hermes";
   const isCrab = agent.species === "crab" || agent.runtime === "hermes";
 
   return (
@@ -72,12 +72,12 @@ export default function AgentChip({
               Hermes {hermesConfigured === true ? "configured" : hermesConfigured === false ? "not configured" : "checking"}
             </span>
           )}
-          {(agent.openclaw_skills && agent.openclaw_skills.length > 0) && (
+          {(agent.hermes_skills && agent.hermes_skills.length > 0) && (
             <span className="mt-0.5 flex flex-wrap gap-0.5">
-              {agent.openclaw_skills.slice(0, 3).map((slug) => (
+              {agent.hermes_skills.slice(0, 3).map((slug) => (
                 <span
                   key={`s-${slug}`}
-                  title={`OpenClaw skill: ${slug}`}
+                  title={`Hermes skill: ${slug}`}
                   className="rounded bg-emerald-300/16 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide text-emerald-100"
                 >
                   {slug}
@@ -102,7 +102,7 @@ export default function AgentChip({
       </button>
       <a
         href={`/lobsters/${encodeURIComponent(agent.name)}/export`}
-        title={`Save ${agent.name} as an OpenClaw agent package`}
+        title={`Save ${agent.name} as a Hermes agent package`}
         className="hidden shrink-0 rounded bg-cyan-300/12 px-1.5 py-1 text-[9px] font-bold uppercase tracking-wide text-cyan-100 transition hover:bg-cyan-300/22 group-hover:inline-flex"
         onClick={(event) => event.stopPropagation()}
       >

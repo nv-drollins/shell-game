@@ -5,7 +5,7 @@ import { SANDBOX_WORKSPACES } from "../../utils/claws";
 import type { NemoClawSandbox } from "../../types";
 
 export function shortName(name: string): string {
-  return name.replace(/^nemoclaw-/, "").replace(/-/g, " ");
+  return name.replace(/^(shell|nemoclaw)-/, "").replace(/-/g, " ");
 }
 
 export function sandboxLabel(

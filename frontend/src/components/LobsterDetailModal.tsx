@@ -53,7 +53,7 @@ export default function LobsterDetailModal({
   const sandboxName = agent.sandbox_name;
   const connectCommand = agent.connect_command;
   const speciesLabel = agent.species === "crab" ? "Crab" : "Lobster";
-  const runtimeLabel = agent.runtime === "hermes" ? "Hermes" : "OpenClaw";
+  const runtimeLabel = "Hermes";
 
   // Esc closes the modal.
   useEffect(() => {
@@ -140,7 +140,7 @@ export default function LobsterDetailModal({
                   {clawId && (
                     <div>
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-white/40">
-                        OpenClaw
+                        Hermes profile
                       </p>
                       <p className="font-mono text-white/85">{clawId}</p>
                     </div>
@@ -165,7 +165,7 @@ export default function LobsterDetailModal({
               </section>
             )}
 
-            {cluster?.enabled && onAssignModel && agent.runtime !== "hermes" && (
+            {cluster?.enabled && onAssignModel && (
               <section className="mb-4 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
                 <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/45">
                   Model · runs on
@@ -209,7 +209,7 @@ export default function LobsterDetailModal({
                   })}
                 </div>
                 <p className="mt-2 text-[10.5px] leading-snug text-white/40">
-                  Applies to reef chat now and to this agent's next OpenClaw turn in any sandbox.
+                  Applies to reef chat now and to this agent's next Hermes turn in any sandbox.
                 </p>
                 {modelError && <p className="mt-1 text-[11px] text-rose-300">{modelError}</p>}
               </section>
@@ -233,13 +233,13 @@ export default function LobsterDetailModal({
               </section>
             )}
 
-            {agent.openclaw_skills && agent.openclaw_skills.length > 0 && (
+            {agent.hermes_skills && agent.hermes_skills.length > 0 && (
               <section className="mb-4 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
                 <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-white/45">
-                  OpenClaw Skills
+                  Hermes Skills
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {agent.openclaw_skills.map((s) => (
+                  {agent.hermes_skills.map((s) => (
                     <span
                       key={s}
                       className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[11px] text-emerald-100"

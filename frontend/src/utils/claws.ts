@@ -62,10 +62,10 @@ export const CLAW_METADATA: Record<string, ClawMetadata> = {
 // aren't tied to any one lobster any more. Keep in sync with the backend's
 // SANDBOX_WORKSPACES in claw_config.py.
 export const SANDBOX_WORKSPACES: SandboxWorkspace[] = [
-  { name: "nemoclaw-clawdia",    displayName: "Coral Cove",   homeRoom: "sandbox_cove" },
-  { name: "nemoclaw-captain",  displayName: "The Bridge",   homeRoom: "sandbox_bridge" },
-  { name: "nemoclaw-pearl",    displayName: "Quill Hollow", homeRoom: "sandbox_hollow" },
-  { name: "nemoclaw-snips", displayName: "Workbench",    homeRoom: "sandbox_bench" },
+  { name: "shell-clawdia", displayName: "Coral Cove",   homeRoom: "sandbox_cove" },
+  { name: "shell-captain", displayName: "The Bridge",   homeRoom: "sandbox_bridge" },
+  { name: "shell-pearl",   displayName: "Quill Hollow", homeRoom: "sandbox_hollow" },
+  { name: "shell-snips",   displayName: "Workbench",    homeRoom: "sandbox_bench" },
 ];
 
 export const CLAW_ORDER = [

@@ -71,10 +71,10 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     id: "skills-readiness",
     label: "Skills Audit",
     badge: "Skills",
-    capability: "OpenClaw skills introspection",
-    description: "Make the requested-vs-ready OpenClaw skills panel meaningful.",
+    capability: "Hermes skills introspection",
+    description: "Make the requested-vs-ready Hermes skills panel meaningful.",
     template:
-      "List the OpenClaw skills available to you right now. For each, say in a few words whether it is ready to use or needs setup. Finish with the single setup step that would unlock the most capability. Do not use web search.",
+      "List the Hermes skills available to you right now. For each, say in a few words whether it is ready to use or needs setup. Finish with the single setup step that would unlock the most capability. Do not use web search.",
   },
   {
     id: "team-plan",

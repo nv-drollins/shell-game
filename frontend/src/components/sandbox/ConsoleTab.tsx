@@ -24,7 +24,7 @@ export default function ConsoleTab({ lines }: { lines: SandboxConsoleLine[] }) {
     return (
       <div className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-10 text-center text-[13px] font-medium text-white/55">
         No console output yet. Once a Run Team task fires, this tab will stream
-        the OpenClaw subprocess output as each agent runs — tool calls,
+        Hermes' live output as each agent runs — tool calls,
         progress logs, errors. Stays empty between runs.
       </div>
     );

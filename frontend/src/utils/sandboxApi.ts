@@ -13,10 +13,10 @@ import type {
   DemoReadiness,
   NemoClawPolicyStatus,
   NemoClawStatus,
-  OpenClawApprovalsStatus,
-  OpenClawWebSearchProvider,
-  OpenClawWebSearchStatus,
-  OpenClawWebSearchUpdateResult,
+  HermesApprovalsStatus,
+  HermesWebSearchProvider,
+  HermesWebSearchStatus,
+  HermesWebSearchUpdateResult,
   OpenShellNetworkRuleActionResult,
   OpenShellNetworkRulesStatus,
   SandboxRunArtifacts,
@@ -269,7 +269,7 @@ export async function fetchPolicies(sandboxName: string): Promise<NemoClawPolicy
   return res.json();
 }
 
-export async function fetchApprovals(sandboxName: string | null): Promise<OpenClawApprovalsStatus> {
+export async function fetchApprovals(sandboxName: string | null): Promise<HermesApprovalsStatus> {
   const suffix = sandboxName ? `?sandbox_name=${encodeURIComponent(sandboxName)}` : "";
   const res = await fetch(`/approvals${suffix}`, {
     cache: "no-store",
@@ -382,11 +382,11 @@ export async function clearPendingNetworkRules(
 
 export async function fetchWebSearchStatus(
   sandboxName: string,
-): Promise<OpenClawWebSearchStatus> {
+): Promise<HermesWebSearchStatus> {
   const res = await fetch(`/sandboxes/${encodeURIComponent(sandboxName)}/web-search`, {
     cache: "no-store",
   });
-  const body = (await res.json().catch(() => ({}))) as OpenClawWebSearchStatus & {
+  const body = (await res.json().catch(() => ({}))) as HermesWebSearchStatus & {
     detail?: string;
   };
   if (!res.ok) {
@@ -397,12 +397,12 @@ export async function fetchWebSearchStatus(
 
 export async function setWebSearchProvider(
   sandboxName: string,
-  provider: OpenClawWebSearchProvider,
+  provider: HermesWebSearchProvider,
   options?: {
     ollamaBaseUrl?: string | null;
     rebuildSandbox?: boolean;
   },
-): Promise<OpenClawWebSearchUpdateResult> {
+): Promise<HermesWebSearchUpdateResult> {
   const res = await fetch(`/sandboxes/${encodeURIComponent(sandboxName)}/web-search`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -412,7 +412,7 @@ export async function setWebSearchProvider(
       rebuild_sandbox: options?.rebuildSandbox ?? false,
     }),
   });
-  const body = (await res.json().catch(() => ({}))) as OpenClawWebSearchUpdateResult & {
+  const body = (await res.json().catch(() => ({}))) as HermesWebSearchUpdateResult & {
     detail?: string;
   };
   if (!res.ok) {

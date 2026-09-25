@@ -21,7 +21,7 @@ export type AgentRole =
   | "lead";
 
 export type AgentSpecies = "lobster" | "crab";
-export type AgentRuntime = "openclaw" | "hermes" | string;
+export type AgentRuntime = "hermes" | string;
 
 export type LobsterHeadwear = "none" | "cowboy_hat" | "baseball_cap" | "generated";
 export type LobsterEyewear = "none" | "sunglasses";
@@ -73,7 +73,7 @@ export interface AgentInfo {
   location: Room;
   position: Position;
   current_task: string | null;
-  openclaw_capable?: boolean;
+  hermes_capable?: boolean;
   claw_id?: string;
   sandbox_name?: string;
   sandbox_home_room?: string | null;
@@ -81,10 +81,10 @@ export interface AgentInfo {
   /** Trait/tool labels (e.g. "web_research", "code_authoring") — soft
    *  prompt biases. Not gated. UI shows them as muted trait chips. */
   tools?: string[];
-  /** Real ClawHub skill slugs installed into this lobster's OpenClaw agent
-   *  via `openclaw skills install <slug> --agent <claw_id>`. These ARE
+  /** Hermes skills (bundled in the hermes-sandbox image) copied into this
+   *  agent's Hermes profile when it is prepared in a sandbox. These ARE
    *  real, persistent skills the agent can invoke inside the sandbox. */
-  openclaw_skills?: string[];
+  hermes_skills?: string[];
   /** Cluster roster model this agent is pinned to (null = default). */
   model_id?: string | null;
   /** Optional shell color override (hex like "#ff6f61"). Set when a user
@@ -129,7 +129,7 @@ export interface ReefState {
   current_query: string | null;
   speech_language: "en" | "zh";
   thinking_agents: string[];  // agents currently doing LLM calls
-  /** Live console lines streamed from OpenClaw subprocesses, keyed by sandbox name.
+  /** Live console lines streamed from Hermes turns, keyed by sandbox name.
    *  Used by the Task Monitor to render what's actually happening during a run. */
   sandbox_consoles: Record<string, SandboxConsoleLine[]>;
 }
@@ -182,7 +182,7 @@ export interface NemoClawSandbox {
   };
 }
 
-export interface OpenClawSkillStatus {
+export interface HermesSkillStatus {
   claw_id?: string;
   success?: boolean;
   requested?: string[];
@@ -195,7 +195,7 @@ export interface OpenClawSkillStatus {
   raw?: string;
 }
 
-export interface OpenClawToolError {
+export interface HermesToolError {
   agent?: string;
   tool?: string;
   error: string;
@@ -229,8 +229,8 @@ export interface NemoClawRunStatus {
   failure_detail?: string | null;
   timed_out?: boolean;
   partial_output?: Record<string, string>;
-  tool_errors?: OpenClawToolError[];
-  skill_status?: Record<string, OpenClawSkillStatus>;
+  tool_errors?: HermesToolError[];
+  skill_status?: Record<string, HermesSkillStatus>;
   policy_snapshot?: string[];
   agent_runs?: Record<string, {
     agent?: string;
@@ -242,7 +242,7 @@ export interface NemoClawRunStatus {
     failure_detail?: string | null;
     timed_out?: boolean;
     partial_output?: string | null;
-    tool_errors?: OpenClawToolError[];
+    tool_errors?: HermesToolError[];
   }>;
   /** "single" for one-lobster runs, "sequential" for multi-lobster.
    *  Frontend uses this to label the row honestly — multi-lobster
@@ -301,7 +301,7 @@ export interface NemoClawCredentialCheck {
   message: string;
 }
 
-export interface OpenClawApprovalsStatus {
+export interface HermesApprovalsStatus {
   approvals_path?: string | null;
   snapshot?: {
     version?: number;
@@ -367,7 +367,7 @@ export interface OpenShellNetworkRuleActionResult {
   error?: string | null;
 }
 
-export type OpenClawWebSearchProvider =
+export type HermesWebSearchProvider =
   | "auto"
   | "brave"
   | "duckduckgo"
@@ -376,13 +376,13 @@ export type OpenClawWebSearchProvider =
   | "google"
   | "tavily";
 
-export interface OpenClawWebSearchStatus {
+export interface HermesWebSearchStatus {
   ok?: boolean;
   sandbox_name?: string;
-  supported_providers?: OpenClawWebSearchProvider[];
-  host_provider?: OpenClawWebSearchProvider | string;
-  sandbox_provider?: OpenClawWebSearchProvider | string;
-  effective_provider?: OpenClawWebSearchProvider | string;
+  supported_providers?: HermesWebSearchProvider[];
+  host_provider?: HermesWebSearchProvider | string;
+  sandbox_provider?: HermesWebSearchProvider | string;
+  effective_provider?: HermesWebSearchProvider | string;
   needs_rebuild?: boolean;
   host_ollama_base_url?: string | null;
   sandbox_ollama_base_url?: string | null;
@@ -399,10 +399,10 @@ export interface OpenClawWebSearchStatus {
   error?: string | null;
 }
 
-export interface OpenClawWebSearchUpdateResult {
+export interface HermesWebSearchUpdateResult {
   ok?: boolean;
   sandbox_name?: string;
-  provider?: OpenClawWebSearchProvider | string;
+  provider?: HermesWebSearchProvider | string;
   ollama_base_url?: string | null;
   rebuild?: {
     ok?: boolean;
@@ -410,7 +410,7 @@ export interface OpenClawWebSearchUpdateResult {
     output?: string;
     error?: string | null;
   } | null;
-  status?: OpenClawWebSearchStatus;
+  status?: HermesWebSearchStatus;
   output?: string;
   error?: string | null;
 }
@@ -464,13 +464,13 @@ export interface SandboxRunDiagnostics {
   sandbox_name: string;
   run_status?: NemoClawRunStatus;
   agent_runs?: NemoClawRunStatus["agent_runs"];
-  skill_status?: Record<string, OpenClawSkillStatus>;
+  skill_status?: Record<string, HermesSkillStatus>;
   policy_snapshot?: string[];
   failure_kind?: string | null;
   failure_detail?: string | null;
   timed_out?: boolean;
   partial_output?: Record<string, string>;
-  tool_errors?: OpenClawToolError[];
+  tool_errors?: HermesToolError[];
   console?: SandboxConsoleLine[];
   violations?: NemoClawRunStatus["violations"];
 }

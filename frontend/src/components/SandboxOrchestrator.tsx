@@ -6,7 +6,7 @@ import type {
   NemoClawRunStatus,
   NemoClawSandbox,
   NemoClawStatus,
-  OpenClawApprovalsStatus,
+  HermesApprovalsStatus,
 } from "../types";
 import { SQUADS, type Squad } from "../utils/claws";
 import { SANDBOX_POLL_INTERVAL_MS } from "../utils/config";
@@ -124,10 +124,10 @@ function assignedDetailsForSandbox(
           live?.tools && live.tools.length > 0
             ? live.tools
             : backend?.tools,
-        openclaw_skills:
-          live?.openclaw_skills && live.openclaw_skills.length > 0
-            ? live.openclaw_skills
-            : backend?.openclaw_skills,
+        hermes_skills:
+          live?.hermes_skills && live.hermes_skills.length > 0
+            ? live.hermes_skills
+            : backend?.hermes_skills,
       };
       return merged;
     })
@@ -148,7 +148,7 @@ function formatRunStatus(run: NemoClawRunStatus): SandboxRunStatus {
   const agentLabel = run.agents?.length === 1 ? run.agents[0] : `${run.agents?.length ?? 0} claws`;
   const messageByStatus: Record<RunUiStatus, string> = {
     running: `Running ${agentLabel} in this NemoClaw sandbox.`,
-    stopping: "Stop requested. Waiting for the active OpenClaw turn to unwind.",
+    stopping: "Stop requested. Waiting for the active Hermes turn to unwind.",
     cancelled: "Run cancelled.",
     finished: "Run finished. Agent results are below when available.",
     error: "Run hit an error.",
@@ -191,7 +191,7 @@ export default function SandboxOrchestrator({
 }: SandboxOrchestratorProps) {
   const [status, setStatus] = useState<NemoClawStatus | null>(null);
   const [policies, setPolicies] = useState<NemoClawPolicyStatus | null>(null);
-  const [approvals, setApprovals] = useState<OpenClawApprovalsStatus | null>(null);
+  const [approvals, setApprovals] = useState<HermesApprovalsStatus | null>(null);
   const [selectedSandbox, setSelectedSandbox] = useState<string | null>(null);
   const [draggedAgent, setDraggedAgent] = useState<string | null>(null);
   const [task, setTask] = useState(defaultTask);
@@ -395,7 +395,7 @@ export default function SandboxOrchestrator({
         agent.runtime,
         agent.species,
         ...(agent.tools ?? []),
-        ...(agent.openclaw_skills ?? []),
+        ...(agent.hermes_skills ?? []),
       ].join(" ").toLowerCase();
       return haystack.includes(q);
     });
@@ -556,7 +556,7 @@ export default function SandboxOrchestrator({
     const activeRun = runStatus[selected.name];
     if (!activeRun || activeRun.status === "finished" || activeRun.status === "cancelled") return;
 
-    const stoppingMessage = "Stop requested. Letting the active OpenClaw turn unwind.";
+    const stoppingMessage = "Stop requested. Letting the active Hermes turn unwind.";
     setRunStatus((current) => ({
       ...current,
       [selected.name]: {

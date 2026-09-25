@@ -185,7 +185,7 @@ function HeaderCluster({
       </HeaderButton>
       <HeaderButton
         onClick={onOpenLobsterBuilder}
-        title="Build a Claw — spawn a new OpenClaw lobster profile"
+        title="Build a Crab — spawn a new Hermes agent profile"
         className="border-cyan-300/40 bg-cyan-300/14 text-cyan-50 hover:bg-cyan-300/26"
       >
         🦞 Build a Claw
@@ -410,7 +410,7 @@ export default function App() {
             <h1 className="text-base font-semibold">
               NemoClaw Reef
             </h1>
-            <p className="mt-0.5 text-[11px] font-medium text-white/58 max-sm:hidden">OpenClaw profiles in shared sandboxes</p>
+            <p className="mt-0.5 text-[11px] font-medium text-white/58 max-sm:hidden">Hermes agents in shared sandboxes</p>
           </div>
         </div>
         <HeaderCluster

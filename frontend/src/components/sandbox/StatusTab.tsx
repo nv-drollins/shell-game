@@ -3,7 +3,7 @@ import type {
   NemoClawSandbox,
   NemoClawRunStatus,
   SandboxRunArtifact,
-  OpenClawSkillStatus,
+  HermesSkillStatus,
   SandboxRunDiagnostics,
 } from "../../types";
 import { AGENT_COLORS } from "../../utils/sprites";
@@ -47,7 +47,7 @@ function timelineDot(state: TimelineState): string {
 
 function buildTimeline(
   run: NemoClawRunStatus,
-  skillStatus: Record<string, OpenClawSkillStatus>,
+  skillStatus: Record<string, HermesSkillStatus>,
 ): TimelineStep[] {
   const agentRuns = run.agent_runs ?? {};
   const agents = run.agents?.length ? run.agents : Object.keys(agentRuns);
@@ -59,7 +59,7 @@ function buildTimeline(
   const profileState: TimelineState =
     run.phase === "profile"
       ? "active"
-      : skillEntries.length > 0 || run.phase === "openclaw" || finished
+      : skillEntries.length > 0 || run.phase === "hermes" || finished
         ? "done"
         : "pending";
   const skillProblems = skillEntries.filter(([, status]) => status.success === false).length;
@@ -74,10 +74,10 @@ function buildTimeline(
       label: "Profile setup",
       detail:
         profileState === "active"
-          ? `Preparing ${run.current_agent ?? "the first agent"} in OpenClaw.`
+          ? `Preparing ${run.current_agent ?? "the first agent"}'s Hermes profile.`
           : profileState === "done"
             ? `${skillEntries.length || agents.length} profile${(skillEntries.length || agents.length) === 1 ? "" : "s"} prepared.`
-            : "Waiting for OpenClaw profile setup.",
+            : "Waiting for Hermes profile setup.",
       state: profileState,
       meta: run.phase === "profile" ? "active" : undefined,
     },
@@ -96,7 +96,7 @@ function buildTimeline(
     const agentRun = agentRuns[agent];
     const output = outputs[agent];
     const error = errors[agent] || agentRun?.failure_detail || agentRun?.partial_output;
-    const isActive = run.current_agent === agent && run.phase === "openclaw" && !finished;
+    const isActive = run.current_agent === agent && run.phase === "hermes" && !finished;
     const state: TimelineState =
       agentRun?.success === true || output
         ? "done"
@@ -110,11 +110,11 @@ function buildTimeline(
       label: agent,
       detail:
         state === "done"
-          ? "OpenClaw turn finished."
+          ? "Hermes turn finished."
           : state === "failed"
-            ? String(error || "OpenClaw turn failed.")
+            ? String(error || "Hermes turn failed.")
             : state === "active"
-              ? "OpenClaw turn is running; timeout guard is active."
+              ? "Hermes turn is running; timeout guard is active."
               : "Waiting for relay turn.",
       state,
       meta: agentRun?.execution_mode || (isActive ? "active turn" : undefined),
@@ -179,8 +179,8 @@ function TimelineRow({ step }: { step: TimelineStep }) {
 
 function skillStatusForAgent(
   agent: TeamAgent,
-  skillStatus: Record<string, OpenClawSkillStatus>,
-): OpenClawSkillStatus | undefined {
+  skillStatus: Record<string, HermesSkillStatus>,
+): HermesSkillStatus | undefined {
   return skillStatus[agent.name] || (agent.claw_id ? skillStatus[agent.claw_id] : undefined);
 }
 
@@ -323,7 +323,7 @@ export default function StatusTab({
               <span
                 title={
                   run.mode === "coordinated"
-                    ? "Each lobster's OpenClaw turn sees the prior teammates' outputs and builds on them."
+                    ? "Each agent's Hermes turn sees the prior teammates' outputs and builds on them."
                     : undefined
                 }
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
@@ -446,7 +446,7 @@ export default function StatusTab({
           <div className="grid gap-2 lg:grid-cols-2">
             {team.map((agent) => {
               const status = skillStatusForAgent(agent, skillStatus);
-              const requested = status?.requested?.length ? status.requested : agent.openclaw_skills ?? [];
+              const requested = status?.requested?.length ? status.requested : agent.hermes_skills ?? [];
               const ready = status?.ready ?? [];
               const needsSetup = status?.needs_setup ?? [];
               const installFailed = status?.install_failed ?? [];
@@ -469,10 +469,10 @@ export default function StatusTab({
                       </div>
                       <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-semibold uppercase tracking-wide">
                         <span className="rounded bg-cyan-300/10 px-1.5 py-0.5 text-cyan-100/70">
-                          {agent.runtime || "openclaw"}
+                          {agent.runtime || "hermes"}
                         </span>
                         <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-white/45">
-                          {agent.species || "lobster"}
+                          {agent.species || "crab"}
                         </span>
                         <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-white/45">
                           {agent.role}
@@ -505,7 +505,7 @@ export default function StatusTab({
                     </div>
                     <div>
                       <div className="text-[9px] font-bold uppercase tracking-wide text-white/35">
-                        OpenClaw skills
+                        Hermes skills
                       </div>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {requested.length === 0 ? (
@@ -566,7 +566,7 @@ export default function StatusTab({
           </div>
           {run.running && (
             <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.035] px-3 py-2 text-[11px] leading-4 text-white/55">
-              Timeout hint: OpenClaw turn timeout is controlled by the backend; the sandbox config disables LLM idle timeout so slow first tokens do not falsely fail.
+              Timeout hint: the Hermes turn timeout is controlled by the backend (NEMOCLAW_REEF_HERMES_TURN_TIMEOUT_SECONDS) so slow first tokens do not falsely fail.
             </div>
           )}
         </section>
@@ -776,7 +776,7 @@ export default function StatusTab({
       )}
 
       {/* Team capabilities — actual run-time skill readiness first, then
-          requested OpenClaw skills and soft trait chips. */}
+          requested Hermes skills and soft trait chips. */}
       {team.length > 0 && (
         <section>
           <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-white/40">
@@ -786,7 +786,7 @@ export default function StatusTab({
             const skills: string[] = [];
             const traits: string[] = [];
             for (const agent of team) {
-              for (const s of agent.openclaw_skills ?? []) {
+              for (const s of agent.hermes_skills ?? []) {
                 if (!skills.includes(s)) skills.push(s);
               }
               for (const t of agent.tools ?? []) {
@@ -805,7 +805,7 @@ export default function StatusTab({
                 {Object.keys(skillStatus).length > 0 && (
                   <div className="space-y-1.5">
                     <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-white/40">
-                      Live OpenClaw skill readiness
+                      Live Hermes skill readiness
                     </div>
                     {Object.entries(skillStatus).map(([agentName, status]) => (
                       <SkillStatusRow
@@ -819,14 +819,14 @@ export default function StatusTab({
                 {skills.length > 0 && (
                   <div>
                     <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-emerald-100/72">
-                      Requested OpenClaw skills
+                      Requested Hermes skills
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {skills.map((s) => (
                         <span
                           key={s}
                           className="rounded-full bg-emerald-300/16 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-50"
-                          title={`Real ClawHub skill installed via openclaw skills install ${s}`}
+                          title={`Hermes skill ${s}, copied into this agent's profile`}
                         >
                           {s}
                         </span>
@@ -898,7 +898,7 @@ function SkillStatusRow({
   status,
 }: {
   agentName: string;
-  status: OpenClawSkillStatus;
+  status: HermesSkillStatus;
 }) {
   const groups = [
     { label: "ready", values: status.ready ?? [], cls: "bg-emerald-300/16 text-emerald-50" },

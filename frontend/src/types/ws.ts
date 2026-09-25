@@ -57,13 +57,13 @@ export interface BackendAgentSnapshot {
   location?: Room;
   position?: Position;
   current_task?: string | null;
-  openclaw_capable?: boolean;
+  hermes_capable?: boolean;
   claw_id?: string;
   sandbox_name?: string;
   sandbox_home_room?: string | null;
   connect_command?: string;
   tools?: string[];
-  openclaw_skills?: string[];
+  hermes_skills?: string[];
   color?: string | null;
   appearance?: AgentInfo["appearance"];
 }

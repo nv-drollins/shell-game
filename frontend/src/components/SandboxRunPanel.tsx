@@ -7,9 +7,9 @@ import type {
   NemoClawPolicyPreset,
   NemoClawRunStatus,
   NemoClawSandbox,
-  OpenClawApprovalsStatus,
-  OpenClawWebSearchProvider,
-  OpenClawWebSearchStatus,
+  HermesApprovalsStatus,
+  HermesWebSearchProvider,
+  HermesWebSearchStatus,
   OpenShellNetworkRule,
   OpenShellNetworkRulesStatus,
   SandboxRunDiagnostics,
@@ -43,7 +43,7 @@ import ConsoleTab from "./sandbox/ConsoleTab";
 interface SandboxRunPanelProps {
   sandbox: NemoClawSandbox;
   messages: ChatMessage[];
-  /** Live OpenClaw subprocess console lines for this sandbox. */
+  /** Live Hermes console lines for this sandbox. */
   consoleLines?: SandboxConsoleLine[];
   onClose: () => void;
   /** Force-refresh the parent sandboxes index after a policy change. */
@@ -100,25 +100,6 @@ function taskNeedsExternalWeb(task: string): boolean {
     "latest",
     "current news",
   ].some((phrase) => lower.includes(phrase));
-}
-
-function missingCredentialNames(readiness: DemoReadiness): string[] {
-  return (readiness.policy_snapshot?.credential_checks ?? [])
-    .filter((check) => check.status === "missing")
-    .map((check) => check.name);
-}
-
-function activeSearchProvider(status: OpenClawWebSearchStatus | null): string {
-  return String(
-    status?.sandbox_provider
-      || status?.effective_provider
-      || status?.host_provider
-      || "auto",
-  ).toLowerCase();
-}
-
-function providerDisplay(provider?: string | null): string {
-  return provider ? provider.replace(/_/g, " ") : "auto";
 }
 
 function isHermesAgent(agent: AgentInfo): boolean {
@@ -179,13 +160,13 @@ export default function SandboxRunPanel({
   const [credentialChecks, setCredentialChecks] = useState<
     NonNullable<Awaited<ReturnType<typeof fetchPolicies>>["credential_checks"]>
   >([]);
-  const [approvals, setApprovals] = useState<OpenClawApprovalsStatus | null>(null);
+  const [approvals, setApprovals] = useState<HermesApprovalsStatus | null>(null);
   const [networkRules, setNetworkRules] = useState<OpenShellNetworkRulesStatus | null>(null);
   const [networkRulesError, setNetworkRulesError] = useState<string | null>(null);
   const [networkRulesBusy, setNetworkRulesBusy] = useState<string | null>(null);
   const [factoryResetRunning, setFactoryResetRunning] = useState(false);
   const [factoryResetStartedAt, setFactoryResetStartedAt] = useState<string | null>(null);
-  const [webSearchStatus, setWebSearchStatus] = useState<OpenClawWebSearchStatus | null>(null);
+  const [webSearchStatus, setWebSearchStatus] = useState<HermesWebSearchStatus | null>(null);
   const [webSearchError, setWebSearchError] = useState<string | null>(null);
   const [webSearchNotice, setWebSearchNotice] = useState<string | null>(null);
   const [webSearchBusy, setWebSearchBusy] = useState(false);
@@ -265,7 +246,7 @@ export default function SandboxRunPanel({
         setWebSearchError(
           webSearchData.reason instanceof Error
             ? webSearchData.reason.message
-            : "Could not load OpenClaw web search setup",
+            : "Could not load web access status",
         );
       }
     } catch (err) {
@@ -294,7 +275,7 @@ export default function SandboxRunPanel({
       setWebSearchError(status.error ?? null);
     } catch (err) {
       setWebSearchError(
-        err instanceof Error ? err.message : "Could not load OpenClaw web search setup",
+        err instanceof Error ? err.message : "Could not load web access status",
       );
     }
   }, [sandbox.name]);
@@ -452,7 +433,7 @@ export default function SandboxRunPanel({
 
   const handleWebSearchConfigure = useCallback(
     async (
-      provider: OpenClawWebSearchProvider,
+      provider: HermesWebSearchProvider,
       ollamaBaseUrl: string | null,
       rebuildSandbox: boolean,
     ) => {
@@ -475,8 +456,8 @@ export default function SandboxRunPanel({
       }
       setWebSearchNotice(
         rebuildSandbox
-          ? "OpenClaw web_search provider saved and sandbox rebuild completed. Test web_search again from this sandbox."
-          : "OpenClaw web_search provider saved on the host. Rebuild this sandbox before expecting the active provider to change.",
+          ? "Saved."
+          : "Saved.",
       );
       await onAfterChange?.();
     },
@@ -494,20 +475,8 @@ export default function SandboxRunPanel({
         : [...(sandbox.assigned_agents ?? [])],
     [sandbox.assigned_agents, team],
   );
-  const executableNames = useMemo(
-    () =>
-      team.length > 0
-        ? team
-            .filter((agent) => !isHermesAgent(agent))
-            .map((agent) => agent.name)
-        : [...(sandbox.assigned_agents ?? [])],
-    [sandbox.assigned_agents, team],
-  );
-  const hermesAssigned = useMemo(
-    () =>
-      team.some((agent) => isHermesAgent(agent)),
-    [team],
-  );
+  // Every Shell Game agent is a Hermes profile, so every assigned agent runs.
+  const executableNames = assignedNames;
   const localMessages = useMemo(
     () => messages.filter((m) => m.sandbox_name === sandbox.name).slice(-50),
     [messages, sandbox.name]
@@ -610,10 +579,10 @@ export default function SandboxRunPanel({
           task,
           status: "running",
           started_at: now,
-          phase: "openclaw",
+          phase: "hermes",
           current_agent: runAgents[0],
           last_message: runAgents[0]
-            ? `Starting ${runAgents[0]}'s OpenClaw turn in this sandbox.`
+            ? `Starting ${runAgents[0]}'s Hermes turn in this sandbox.`
             : "Starting NemoClaw run.",
           last_update_at: now,
           outputs: {},
@@ -661,7 +630,7 @@ export default function SandboxRunPanel({
         setWebSearchError(
           webSearchResult.reason instanceof Error
             ? webSearchResult.reason.message
-            : "Could not load OpenClaw web search setup",
+            : "Could not load web access status",
         );
       }
       const blockers: PreflightIssue[] = [];
@@ -678,7 +647,7 @@ export default function SandboxRunPanel({
         blockers.push({
           id: "assigned_agents",
           label: "No assigned agents",
-          detail: "Drag at least one lobster or crab into this sandbox before running.",
+          detail: "Drag at least one agent into this sandbox before running.",
         });
       }
 
@@ -694,48 +663,20 @@ export default function SandboxRunPanel({
         }
       }
 
-      if (hermesAssigned && readiness.hermes?.configured !== true) {
-        warnings.push({
-          id: "hermes_assigned",
-          label: "Hermes crab runtime is not configured",
-          detail: "Crabs can be displayed and assigned, but they will not execute Hermes turns until NEMOCLAW_REEF_HERMES_COMMAND is set.",
+      if (readiness.hermes?.configured !== true) {
+        blockers.push({
+          id: "hermes_runtime",
+          label: "Sandbox is not running Hermes Agent",
+          detail: "Every reef sandbox must be a NemoClaw Hermes sandbox. Run ./reef up to (re)create it.",
         });
       }
 
-      const missingCredentials = missingCredentialNames(readiness);
-      if (taskNeedsExternalWeb(task)) {
-        const provider = activeSearchProvider(currentWebSearch);
-        if (currentWebSearch?.needs_rebuild) {
-          blockers.push({
-            id: "web_search_rebuild",
-            label: "Web search provider needs sandbox rebuild",
-            detail: `Host desired provider is ${providerDisplay(currentWebSearch.host_provider)}, but this sandbox is still using ${providerDisplay(currentWebSearch.sandbox_provider)}. Rebuild this sandbox from Policies before testing web_search.`,
-          });
-        } else if (provider === "brave" && missingCredentials.includes("BRAVE_API_KEY")) {
-          blockers.push({
-            id: "web_credentials",
-            label: "Brave web_search credential missing",
-            detail: "This sandbox is configured for Brave web_search, but BRAVE_API_KEY is missing. Switch to Ollama/DuckDuckGo or configure Brave before running.",
-          });
-        } else if (provider === "ollama" && currentWebSearch?.ollama?.service_ok === false) {
-          blockers.push({
-            id: "web_search_ollama_unreachable",
-            label: "Ollama web_search is not reachable",
-            detail: currentWebSearch.ollama.message || "The configured local Ollama service did not respond.",
-          });
-        } else if (provider === "auto" && missingCredentials.includes("BRAVE_API_KEY")) {
-          warnings.push({
-            id: "web_search_auto",
-            label: "Web search provider is auto",
-            detail: "BRAVE_API_KEY is missing. Auto may use key-free DuckDuckGo/Ollama if OpenClaw detects them; configure Ollama/DuckDuckGo explicitly for a more reliable demo.",
-          });
-        } else if (webSearchResult.status !== "fulfilled") {
-          warnings.push({
-            id: "web_search_status_unavailable",
-            label: "Web search provider status unavailable",
-            detail: "Could not verify the active OpenClaw web_search provider before the run.",
-          });
-        }
+      if (taskNeedsExternalWeb(task) && currentWebSearch?.effective_provider !== "hermes-web") {
+        warnings.push({
+          id: "web_search_off",
+          label: "Hermes web search is off in the sandbox",
+          detail: "Agents can still fetch a URL with curl; OpenShell blocks it until you approve the rule in Policies (the deny → approve beat).",
+        });
       }
 
       setRunPreflight({
@@ -762,7 +703,7 @@ export default function SandboxRunPanel({
     } finally {
       setPreflightBusy(false);
     }
-  }, [assignedNames, hermesAssigned, preflightBusy, runActive, sandbox.live, sandbox.name, taskBusy, taskDraft, webSearchStatus]);
+  }, [assignedNames, preflightBusy, runActive, sandbox.live, sandbox.name, taskBusy, taskDraft, webSearchStatus]);
 
   const confirmRunTask = useCallback(async () => {
     if (!runPreflight || runPreflight.blockers.length > 0) return;
@@ -770,13 +711,6 @@ export default function SandboxRunPanel({
     setRunPreflight(null);
     await startTask(task);
   }, [runPreflight, startTask]);
-
-  const confirmRunWithoutCrabs = useCallback(async () => {
-    if (!runPreflight || runPreflight.blockers.length > 0 || executableNames.length === 0) return;
-    const task = runPreflight.task;
-    setRunPreflight(null);
-    await startTask(task, executableNames);
-  }, [executableNames, runPreflight, startTask]);
 
   const cancelRun = useCallback(async () => {
     if (!run?.run_id) return;
@@ -1090,11 +1024,6 @@ export default function SandboxRunPanel({
             <span className="rounded-full bg-emerald-300/12 px-2 py-0.5 text-emerald-100/82">
               executable {executableNames.length}
             </span>
-            {hermesAssigned && (
-              <span className="rounded-full bg-amber-300/12 px-2 py-0.5 text-amber-100/82">
-                crab present
-              </span>
-            )}
             {(sandbox.policies ?? []).slice(0, 5).map((policy) => (
               <span
                 key={policy}
@@ -1142,7 +1071,7 @@ export default function SandboxRunPanel({
                       </div>
                       <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-semibold uppercase tracking-wide">
                         <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-white/45">
-                          {agent.runtime || "openclaw"}
+                          {agent.runtime || "hermes"}
                         </span>
                         <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-white/45">
                           {agent.role}
@@ -1267,17 +1196,6 @@ export default function SandboxRunPanel({
                 >
                   {taskBusy ? "Starting" : "Start Run"}
                 </button>
-                {hermesAssigned && executableNames.length > 0 && runPreflight.blockers.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={confirmRunWithoutCrabs}
-                    disabled={taskBusy}
-                    className="h-9 rounded-lg border border-amber-300/24 bg-amber-300/[0.10] px-3 text-[11px] font-bold uppercase tracking-wide text-amber-50 hover:bg-amber-300/[0.16] disabled:opacity-45"
-                    title="Run only OpenClaw lobsters and leave Hermes crabs visual-only"
-                  >
-                    Lobsters only
-                  </button>
-                )}
               </div>
             </div>
           </div>

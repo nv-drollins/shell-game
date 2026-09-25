@@ -100,7 +100,7 @@ interface Archetype {
   default_name: string;
   personality: string;
   tools: string[];
-  openclaw_skills: string[];
+  hermes_skills: string[];
   species?: AgentSpecies;
   runtime?: string;
 }
@@ -127,7 +127,7 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
   const [archetypes, setArchetypes] = useState<Archetype[]>([]);
   const [catalog, setCatalog] = useState<SkillEntry[]>([]);
   const [name, setName] = useState("");
-  const [species, setSpecies] = useState<AgentSpecies>("lobster");
+  const [species, setSpecies] = useState<AgentSpecies>("crab");
   const [archetype, setArchetype] = useState<string>("");
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   // null = inherit archetype defaults; non-null = user has touched the picker
@@ -189,13 +189,13 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
       name: name.trim() || (species === "crab" ? "New Crab" : "New Lobster"),
       role: (archetype || "researcher") as AgentRole,
       species,
-      runtime: species === "crab" ? "hermes" : "openclaw",
+      runtime: "hermes",
       state: "idle" as AgentState,
       location: "break_room" as Room,
       position: { x: 0, y: 0 },
       current_task: null,
       tools: currentArch?.tools ?? [],
-      openclaw_skills: selectedSkills,
+      hermes_skills: selectedSkills,
       color,
       appearance: { headwear, eyewear, generated_headwear: generatedHeadwear },
     }),
@@ -207,7 +207,7 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
   useEffect(() => {
     if (!currentArch) return;
     if (skillsDirty) return;
-    setSelectedSkills(currentArch.openclaw_skills);
+    setSelectedSkills(currentArch.hermes_skills);
   }, [currentArch, skillsDirty]);
 
   useEffect(() => {
@@ -222,7 +222,7 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
   useEffect(() => {
     if (open) return;
     setName("");
-    setSpecies("lobster");
+    setSpecies("crab");
     setSelectedSkills([]);
     setSkillsDirty(false);
     setColor(null);
@@ -392,15 +392,15 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
 
             <div className="mt-4">
               <span className="text-[11px] font-bold uppercase tracking-wide text-white/45">
-                Runtime
+                Shell · every agent runs Hermes Agent
               </span>
               <div className="mt-1 grid grid-cols-2 gap-1.5">
                 {[
-                  { value: "lobster" as AgentSpecies, label: "Lobster", runtime: "OpenClaw" },
                   { value: "crab" as AgentSpecies, label: "Crab", runtime: "Hermes" },
+                  { value: "lobster" as AgentSpecies, label: "Lobster", runtime: "Hermes" },
                 ].map((option) => {
                   const on = species === option.value;
-                  const crabRuntime = option.value === "crab";
+                  const crabRuntime = on;
                   return (
                     <button
                       key={option.value}
@@ -425,9 +425,9 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
                             }`}
                           >
                             {hermesConfigured === true
-                              ? "configured"
+                              ? "hermes ready"
                               : hermesConfigured === false
-                                ? "not configured"
+                                ? "hermes not ready"
                                 : "checking"}
                           </span>
                         )}
@@ -685,12 +685,11 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
               </div>
             </div>
 
-            {/* Mission / extra system prompt. OpenClaw has no per-profile
-                "soul" file — instead, integrations/openclaw.py splices
-                Agent.personality into the message of every openclaw turn.
+            {/* Mission / extra system prompt. Agent.personality is written
+                into the agent's Hermes SOUL.md (integrations/hermes_cli.py).
                 Anything typed here gets bolted onto that personality at
                 spawn time so it carries into both the reef LLM tick and
-                every OpenClaw call. */}
+                every Hermes turn. */}
             <div className="mt-4">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wide text-white/45">
@@ -718,13 +717,13 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
             <div className="mt-4">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wide text-white/45">
-                  {species === "crab" ? "Hermes profile traits" : "Installed OpenClaw skills"}
+                  Hermes skills
                 </span>
                 {skillsDirty && currentArch && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedSkills(currentArch.openclaw_skills);
+                      setSelectedSkills(currentArch.hermes_skills);
                       setSkillsDirty(false);
                     }}
                     className="text-[10px] font-semibold uppercase tracking-wide text-white/40 hover:text-white/72"
@@ -833,7 +832,7 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
 
             <div className="mt-3">
               <div className="text-[10px] font-bold uppercase tracking-wide text-white/40">
-                OpenClaw skills{" "}
+                Hermes skills{" "}
                 <span className="text-white/30">
                   ({selectedSkills.length})
                 </span>
@@ -869,7 +868,7 @@ export default function LobsterBuilder({ open, onClose, onSpawned }: LobsterBuil
         {/* Footer */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/8 bg-slate-900/40 px-6 py-3">
           <div className="text-[11px] text-white/45">
-            Visitor profiles are saved as exportable OpenClaw agent packages.
+            Visitor profiles are saved as exportable Hermes agent packages.
           </div>
           <div className="flex items-center gap-2">
             <button
