@@ -3,8 +3,7 @@ set -uo pipefail
 
 # Idempotent installer for the NemoClaw Reef host prerequisites:
 #   - Node.js >= 22 (installed user-space via nvm when missing)
-#   - openclaw          (npm, public registry)
-#   - nemoclaw          (nvidia.com installer)
+#   - nemoclaw          (nvidia.com installer; Hermes runs inside its sandboxes)
 #   - uv + openshell    (uv tool / PyPI)
 #   - docker            (sandbox runtime; verified only — needs sudo to install)
 #
@@ -49,29 +48,16 @@ else
   fi
 fi
 
-# --- openclaw (npm) ---------------------------------------------------------
-step "openclaw (npm, public registry)"
-if command -v openclaw >/dev/null 2>&1; then
-  echo "openclaw already on PATH; skipping install."
-elif command -v npm >/dev/null 2>&1; then
-  if npm install -g openclaw; then
-    echo "openclaw installed."
-  else
-    warn "'npm install -g openclaw' failed. Check your npm prefix permissions."
-  fi
-else
-  warn "npm unavailable; fix Node above, then re-run."
-fi
-
 # --- nemoclaw (nvidia.com installer) ----------------------------------------
 step "nemoclaw (nvidia.com installer)"
 if command -v nemoclaw >/dev/null 2>&1; then
   echo "nemoclaw already on PATH; skipping install."
 else
-  # env(1) carries the optional tag pin: a bare `${X:+X=$X} bash` word is
-  # parsed as a command name after expansion, not an assignment.
-  nemoclaw_env=(NEMOCLAW_ACCEPT_THIRD_PARTY_SOFTWARE=1)
-  [[ -n "${NEMOCLAW_INSTALL_TAG:-}" ]] && nemoclaw_env+=(NEMOCLAW_INSTALL_TAG="$NEMOCLAW_INSTALL_TAG")
+  # env(1) carries the pins. v0.0.124 is the tested NemoClaw (Hermes 0.20.6
+  # sandbox image); NEMOCLAW_AGENT=hermes makes its first-run onboarding
+  # create a Hermes sandbox, like every sandbox Reef creates.
+  nemoclaw_env=(NEMOCLAW_ACCEPT_THIRD_PARTY_SOFTWARE=1 NEMOCLAW_AGENT=hermes
+                NEMOCLAW_INSTALL_TAG="${NEMOCLAW_INSTALL_TAG:-v0.0.124}")
   if curl -fsSL https://www.nvidia.com/nemoclaw.sh | env "${nemoclaw_env[@]}" bash; then
     echo "nemoclaw installer completed."
   else
@@ -134,7 +120,7 @@ step "Summary"
 missing=()
 node_ge_22 || missing+=("node>=22")
 (( docker_ok )) || missing+=("docker")
-for cmd in nemoclaw openshell openclaw; do
+for cmd in nemoclaw openshell; do
   path="$(command -v "$cmd" 2>/dev/null || true)"
   if [[ -n "$path" ]]; then
     printf '  %-10s %s\n' "$cmd" "$path"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Claw & Order — OFFLINE install (from a USB / local bundle, no internet)
+#  Shell Game — OFFLINE install (from a USB / local bundle, no internet)
 # =============================================================================
 #  Run on the HEAD Spark, from the bundle directory:
 #
@@ -11,7 +11,8 @@
 #
 #  Steps:
 #    1. Verify the bundle checksums (catches a corrupted copy up front)
-#    2. Copy the repo to ~/claw-and-order (or REEF_INSTALL_DIR)
+#    2. Copy the repo to ~/shell-game (or REEF_INSTALL_DIR), then reset file
+#       modes to what git records (exFAT/FAT copies mark every file executable)
 #    3. Stage the worker's share (vLLM image + 2 models) to the worker over
 #       the cluster LAN — no second USB drive needed
 #    4. Run ./install.sh --offline <bundle> (same installer as online)
@@ -21,7 +22,7 @@
 # =============================================================================
 set -uo pipefail
 BUNDLE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEST="${REEF_INSTALL_DIR:-$HOME/claw-and-order}"
+DEST="${REEF_INSTALL_DIR:-$HOME/shell-game}"
 PASS=()
 for a in "$@"; do
   case "$a" in
@@ -34,7 +35,7 @@ ok()  { printf '  \e[32m✓\e[0m %s\n' "$*"; }
 die() { printf '\n\e[31mERROR:\e[0m %s\n' "$*" >&2; exit 1; }
 
 for t in zstd sha256sum rsync ssh docker python3; do command -v "$t" >/dev/null || die "'$t' not found on this Spark"; done
-[ -f "$BUNDLE/MANIFEST.sha256" ] || die "this does not look like a Claw & Order bundle (no MANIFEST.sha256)"
+[ -f "$BUNDLE/MANIFEST.sha256" ] || die "this does not look like a Shell Game bundle (no MANIFEST.sha256)"
 cat "$BUNDLE/README.txt" 2>/dev/null | head -1
 
 # 1. integrity ---------------------------------------------------------------
@@ -50,11 +51,22 @@ fi
 say "2/4  Installing the app to $DEST"
 if [ -d "$DEST/.git" ]; then
   ok "existing checkout kept (config and .env preserved)"
-  rsync -a --exclude .git "$BUNDLE/repo/claw-and-order/" "$DEST/"
+  rsync -a --exclude .git "$BUNDLE/repo/shell-game/" "$DEST/"
 else
-  git clone -q "$BUNDLE/repo/claw-and-order.gitbundle" "$DEST" 2>/dev/null || mkdir -p "$DEST"
-  rsync -a "$BUNDLE/repo/claw-and-order/" "$DEST/"
-  git -C "$DEST" remote set-url origin https://github.com/nv-drollins/claw-and-order.git 2>/dev/null || true
+  git clone -q "$BUNDLE/repo/shell-game.gitbundle" "$DEST" 2>/dev/null || mkdir -p "$DEST"
+  rsync -a "$BUNDLE/repo/shell-game/" "$DEST/"
+  git -C "$DEST" remote set-url origin https://github.com/nv-drollins/shell-game.git 2>/dev/null || true
+fi
+# A USB stick formatted exFAT/FAT has no Unix permissions: every file comes
+# back mode 755, so `git status` would list every file as modified. Reset each
+# tracked file to the mode git records (100755 -> 755, else 644).
+if [ -d "$DEST/.git" ]; then
+  git -C "$DEST" ls-files -s | while read -r mode _ _ path; do
+    if [ "$mode" = 100755 ]; then chmod 755 "$DEST/$path"; else chmod 644 "$DEST/$path"; fi
+  done 2>/dev/null
+  git -C "$DEST" update-index -q --refresh >/dev/null 2>&1 || true
+  changed="$(git -C "$DEST" diff --name-only | wc -l)"
+  ok "file modes reset to the repo's ($changed file(s) differ from the bundled commit)"
 fi
 ok "app files in place"
 
@@ -77,7 +89,7 @@ if [ "$single" = 0 ]; then
     then re-run ./install-offline.sh"
   fi
   say "3/4  Staging the worker's share to $W over the LAN (~60 GB, skipped if already there)"
-  ssh "${SSHO[@]}" "$W" 'mkdir -p ~/.claw-and-order/bundle/images ~/.claw-and-order/bundle/hf-cache/hub' || die "cannot write on the worker"
+  ssh "${SSHO[@]}" "$W" 'mkdir -p ~/.shell-game/bundle/images ~/.shell-game/bundle/hf-cache/hub' || die "cannot write on the worker"
   # Prefer the Sparks' direct 200 GbE cluster link (ConnectX) over the 1 GbE
   # management LAN for the 60 GB copy: ~8x faster. Detected by finding a
   # worker address on a subnet shared by a >= 10 GbE local interface.
@@ -97,13 +109,13 @@ if [ "$single" = 0 ]; then
   fi
   [ "$XFER" != "$W" ] && ok "using the high-speed cluster link for the copy ($XFER)"
   RS=(rsync -a --partial --info=progress2 -e "ssh ${SSHO[*]}")
-  "${RS[@]}" "$BUNDLE/images/vllm.tar.zst" "$BUNDLE/images/vllm.ref" "$XFER:.claw-and-order/bundle/images/" || die "copy of the vLLM image to the worker failed"
+  "${RS[@]}" "$BUNDLE/images/vllm.tar.zst" "$BUNDLE/images/vllm.ref" "$XFER:.shell-game/bundle/images/" || die "copy of the vLLM image to the worker failed"
   for m in models--nvidia--NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4 \
            models--nvidia--NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4-DSpark \
            models--Qwen--Qwen3-Coder-30B-A3B-Instruct-FP8; do
-    "${RS[@]}" "$BUNDLE/hf-cache/hub/$m" "$XFER:.claw-and-order/bundle/hf-cache/hub/" || die "copy of $m to the worker failed"
+    "${RS[@]}" "$BUNDLE/hf-cache/hub/$m" "$XFER:.shell-game/bundle/hf-cache/hub/" || die "copy of $m to the worker failed"
   done
-  ok "worker share staged at $W:~/.claw-and-order/bundle"
+  ok "worker share staged at $W:~/.shell-game/bundle"
 else
   say "3/4  Single-Spark mode — no worker"
 fi

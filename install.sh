@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Claw & Order — installer for NemoClaw Reef on a two-DGX-Spark cluster
+#  Shell Game — installer for NemoClaw Reef + Hermes Agent on a two-DGX-Spark cluster
 # =============================================================================
 #  Run on the HEAD Spark (the one that will host the sandboxes + web UI):
 #
@@ -18,9 +18,9 @@
 #    2. Download + serve the models: head = Qwen3.6-35B; worker = Nemotron 3.5
 #       Lightning + Qwen3-Coder (serially, auto-restart on reboot)
 #    3. Install host CLIs on the head node (Node 22, nemoclaw v0.0.124 pinned,
-#       openshell, openclaw) — user-space only
+#       openshell) — user-space only; sandboxes run Hermes Agent
 #    4. Write backend/.env (model roster, per-agent model pins, nodes)
-#    5. Create the 4 NemoClaw sandboxes, start the backend + UI
+#    5. Create the 4 NemoClaw Hermes sandboxes, start the backend + UI
 #    6. Run the upstream end-to-end smoke test
 #
 #  It NEVER runs sudo and never assumes IP addresses. If something needs root
@@ -31,7 +31,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONF="$ROOT/.reef-cluster.conf"          # remembered answers (gitignored)
 LOG="$ROOT/.install.log"
-NEMOCLAW_TAG="v0.0.124"                  # pinned: v0.0.129 (OpenClaw 2026.9.1) breaks Reef agent setup
+NEMOCLAW_TAG="v0.0.124"                  # pinned: tested Hermes 0.20.6 sandbox image (v0.0.129 is untested here)
 VLLM_IMAGE="${REEF_VLLM_IMAGE:-vllm/vllm-openai:v0.30.0}"
 
 MODE=cluster; ASSUME_YES=0; CHECK_ONLY=0; SKIP_E2E=0; OFFLINE=""
@@ -145,10 +145,16 @@ if [ "$MODE" = cluster ]; then
   if ! wsh true 2>/dev/null; then
     bad "cannot SSH to $WORKER without a password"
     cat <<EOF
-    Set up key-based SSH from this head node to the worker (no sudo needed):
+    The head must reach the worker over key-based SSH (no sudo needed).
+    Easiest: run the cluster discovery helper once on this head node — it
+    finds the other Spark(s) and sets up the SSH keys:
+      bash scripts/cluster/discover-sparks.sh
+    Or by hand:
       [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
       ssh-copy-id $WORKER
     (It is used to launch the worker's models and to read GPU/memory telemetry.)
+    One-time cluster setup that DOES need an admin (docker group, NVIDIA
+    container toolkit, the 200 GbE netplan) is in README.md.
 EOF
     exit 2
   fi
@@ -176,12 +182,12 @@ fi
 export REEF_HF_CACHE="$HF_CACHE" REEF_VLLM_IMAGE="$VLLM_IMAGE"
 if [ "$MODE" = cluster ]; then
   # Worker first (bigger download), streamed so progress is visible.
-  wsh "mkdir -p ~/.claw-and-order" || die "cannot write to worker home"
-  scp -q "${SSH_OPTS[@]}" "$ROOT/scripts/cluster/models.sh" "$WORKER:.claw-and-order/models.sh" || die "scp to worker failed"
+  wsh "mkdir -p ~/.shell-game" || die "cannot write to worker home"
+  scp -q "${SSH_OPTS[@]}" "$ROOT/scripts/cluster/models.sh" "$WORKER:.shell-game/models.sh" || die "scp to worker failed"
   # Offline: the worker's share of the bundle was already staged into
-  # ~/.claw-and-order/bundle on the worker by install-offline.sh.
-  W_OFF=""; [ -n "$OFFLINE" ] && W_OFF="REEF_OFFLINE_BUNDLE=\$HOME/.claw-and-order/bundle"
-  printf '%s\n' "${HF_TOKEN:-}" | wsh "read -r HF_TOKEN; export HF_TOKEN REEF_HF_CACHE='$HF_CACHE' REEF_VLLM_IMAGE='$VLLM_IMAGE' $W_OFF; bash ~/.claw-and-order/models.sh worker" \
+  # ~/.shell-game/bundle on the worker by install-offline.sh.
+  W_OFF=""; [ -n "$OFFLINE" ] && W_OFF="REEF_OFFLINE_BUNDLE=\$HOME/.shell-game/bundle"
+  printf '%s\n' "${HF_TOKEN:-}" | wsh "read -r HF_TOKEN; export HF_TOKEN REEF_HF_CACHE='$HF_CACHE' REEF_VLLM_IMAGE='$VLLM_IMAGE' $W_OFF; bash ~/.shell-game/models.sh worker" \
     | sed -u 's/^/  [worker] /' ; [ "${PIPESTATUS[1]}" = 0 ] || die "worker models failed — see output above"
 fi
 REEF_OFFLINE_BUNDLE="$OFFLINE" bash "$ROOT/scripts/cluster/models.sh" head | sed -u 's/^/  [head] /'; [ "${PIPESTATUS[0]}" = 0 ] || die "head model failed — see output above"
@@ -210,13 +216,13 @@ elif [ -n "$OFFLINE" ]; then
   ok "nemoclaw $(nemoclaw --version 2>/dev/null | grep -oE '[0-9.]+' | head -1), $(openshell --version 2>/dev/null) (from bundle)"
 else
   [ -n "$have_nemoclaw_ver" ] && warn "nemoclaw $have_nemoclaw_ver found — installing pinned $NEMOCLAW_TAG"
-  # NemoClaw's installer ends with a first-run onboarding. Point it at the
-  # head model that is already serving (so it does NOT download its own
-  # 20 GB model) and name that first sandbox after a Reef starter.
+  # NemoClaw's installer ends with a first-run onboarding. Make it a Hermes
+  # sandbox, point it at the head model that is already serving (so it does
+  # NOT download its own 20 GB model), and name it after a Reef starter.
   curl -fsSL https://www.nvidia.com/nemoclaw.sh | \
     NEMOCLAW_INSTALL_TAG="$NEMOCLAW_TAG" NEMOCLAW_ACCEPT_THIRD_PARTY_SOFTWARE=1 NEMOCLAW_NO_EXPRESS=1 \
-    NEMOCLAW_PROVIDER=custom NEMOCLAW_ENDPOINT_URL=http://host.openshell.internal:8000/v1 \
-    NEMOCLAW_MODEL=qwen3.6-35b-a3b COMPATIBLE_API_KEY=dummy NEMOCLAW_SANDBOX_NAME=nemoclaw-snips \
+    NEMOCLAW_AGENT=hermes NEMOCLAW_PROVIDER=custom NEMOCLAW_ENDPOINT_URL=http://host.openshell.internal:8000/v1 \
+    NEMOCLAW_MODEL=qwen3.6-35b-a3b COMPATIBLE_API_KEY=dummy NEMOCLAW_SANDBOX_NAME=shell-snips \
     bash -s -- --non-interactive >>"$LOG" 2>&1 \
     || warn "NemoClaw installer returned non-zero (often just its onboarding step; checked below)"
   [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1
@@ -259,12 +265,12 @@ NEMOCLAW_REEF_LLM_STRIP_REASONING_PREAMBLE=true
 NEMOCLAW_REEF_MODEL_ROSTER=$ROSTER
 NEMOCLAW_REEF_AGENT_MODELS=$PINS
 NEMOCLAW_REEF_CLUSTER_NODES=$NODES
-NEMOCLAW_REEF_SANDBOX_MAX_CONCURRENT_OPENCLAW_RUNS=2
+NEMOCLAW_REEF_SANDBOX_MAX_CONCURRENT_RUNS=2
 EOF
 if [ -n "$OFFLINE" ]; then
-  mkdir -p "$HOME/.claw-and-order"
-  cp "$OFFLINE/host/managed-image-catalog.json" "$HOME/.claw-and-order/managed-image-catalog.json"
-  echo "NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG=$HOME/.claw-and-order/managed-image-catalog.json" >>"$ENVF"
+  mkdir -p "$HOME/.shell-game"
+  cp "$OFFLINE/host/managed-image-catalog.json" "$HOME/.shell-game/managed-image-catalog.json"
+  echo "NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG=$HOME/.shell-game/managed-image-catalog.json" >>"$ENVF"
 fi
 python3 - "$ENVF" <<'PY' || die "generated backend/.env has invalid JSON"
 import json, sys
@@ -285,7 +291,7 @@ if [ -n "$OFFLINE" ]; then
   # Pre-load the pinned sandbox image and provide the captured image catalog.
   # With internet, NemoClaw still verifies against GHCR as usual; the
   # catalog is only a fallback when GHCR is unreachable.
-  export NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG="$HOME/.claw-and-order/managed-image-catalog.json"
+  export NEMOCLAW_REEF_MANAGED_IMAGE_CATALOG="$HOME/.shell-game/managed-image-catalog.json"
   bash "$ROOT/scripts/offline/restore-host-tools.sh" "$OFFLINE" --image-only 2>&1 | sed -u 's/^/  /'
   [ "${PIPESTATUS[0]}" = 0 ] || die "loading the sandbox image from the bundle failed"
 fi
@@ -302,7 +308,7 @@ fi
 # --- 6. smoke test ------------------------------------------------------------------
 if [ "$SKIP_E2E" = 0 ]; then
   step "6/6  End-to-end smoke test (real agents in a real sandbox, ~1–2 min)"
-  if python3 "$ROOT/scripts/demo_e2e.py" --base http://127.0.0.1:4454 --sandbox nemoclaw-snips \
+  if python3 "$ROOT/scripts/demo_e2e.py" --base http://127.0.0.1:4454 --sandbox shell-snips \
        --task-timeout-seconds 420 --json >"$ROOT/.install-e2e.json" 2>&1; then
     ok "smoke test passed"
   else
@@ -314,11 +320,11 @@ fi
 
 cat <<EOF
 
-${G}${B}Claw & Order is up.${N}
+${G}${B}Shell Game is up.${N}
   Open the reef:   ${B}http://$HEAD_HOST:4454${N}
   Demo script:     docs/demo-script.md
   Agents / isolation demo / adding Sparks: docs/agents-and-sandboxes.md
   Status:          ./reef status        Stop: ./reef down   (models keep running)
-  Models:          scripts/cluster/models.sh status$( [ "$MODE" = cluster ] && printf '   (worker: ssh %s bash ~/.claw-and-order/models.sh status)' "$WORKER")
+  Models:          scripts/cluster/models.sh status$( [ "$MODE" = cluster ] && printf '   (worker: ssh %s bash ~/.shell-game/models.sh status)' "$WORKER")
   Install log:     $LOG
 EOF

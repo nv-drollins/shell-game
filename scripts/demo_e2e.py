@@ -181,8 +181,8 @@ def profile_brief(profile: dict[str, Any] | None) -> dict[str, Any] | None:
         "headwear": appearance.get("headwear"),
         "eyewear": appearance.get("eyewear"),
         "generated_headwear_kind": generated.get("kind"),
-        "openclaw_capable": profile.get("openclaw_capable"),
-        "skills": profile.get("openclaw_skills") or [],
+        "hermes_capable": profile.get("hermes_capable"),
+        "skills": profile.get("hermes_skills") or [],
     }
 
 
@@ -318,7 +318,7 @@ def cleanup_agents(ctx: Context) -> None:
 
 def run_flow(ctx: Context) -> None:
     if not ctx.json_mode:
-        print("NemoClaw demo E2E")
+        print("Shell Game demo E2E (Hermes agents)")
         print(f"base={ctx.base}")
         print(f"sandbox={ctx.sandbox}")
         print(f"agents={ctx.lobster_a!r}, {ctx.lobster_b!r}, {ctx.crab!r}")
@@ -398,7 +398,7 @@ def run_flow(ctx: Context) -> None:
             },
         },
         "skills": [],
-        "mission": "For demo validation, be concise. If Hermes is unavailable, report that clearly.",
+        "mission": "For demo validation, be concise.",
     }, "create Hermes crab profile")
     require(
         ctx,
@@ -428,14 +428,16 @@ def run_flow(ctx: Context) -> None:
     code, body = http(ctx, "POST", f"/sandboxes/{q(ctx.sandbox)}/team", {
         "agent_names": [ctx.lobster_a, ctx.crab],
     }, timeout=30)
-    require(ctx, "assign lobster + crab visual team to sandbox", code == 200, body)
+    require(ctx, "assign lobster + crab team to sandbox", code == 200, body)
     require(ctx, "assignment accepts crab profile", set(body.get("assignments", {}).get(ctx.sandbox, [])) == {ctx.lobster_a, ctx.crab}, body.get("assignments"))
 
+    # Shell Game: every agent (lobster OR crab costume) is a Hermes profile,
+    # so the executable relay team deliberately includes the crab.
     code, body = http(ctx, "POST", f"/sandboxes/{q(ctx.sandbox)}/team", {
-        "agent_names": [ctx.lobster_a, ctx.lobster_b],
+        "agent_names": [ctx.lobster_a, ctx.crab],
     }, timeout=30)
-    require(ctx, "assign two OpenClaw lobsters for executable task", code == 200, body)
-    require(ctx, "assignment includes executable team", set(body.get("assignments", {}).get(ctx.sandbox, [])) == {ctx.lobster_a, ctx.lobster_b}, body.get("assignments"))
+    require(ctx, "assign two Hermes agents for executable task", code == 200, body)
+    require(ctx, "assignment includes executable team", set(body.get("assignments", {}).get(ctx.sandbox, [])) == {ctx.lobster_a, ctx.crab}, body.get("assignments"))
 
     ctx.before_policies = enabled_policy_names(ctx, ctx.sandbox)
     ctx.brave_original = "brave" in ctx.before_policies
@@ -469,12 +471,13 @@ def run_flow(ctx: Context) -> None:
         return
 
     task = (
-        "Demo validation: each assigned profile reply in one short sentence confirming "
-        "the NemoClaw sandbox team works. Do not use web search or external network."
+        "Demo validation: each assigned profile run `python3 -c \"print(6*7)\"` with the "
+        "terminal tool and reply in one short sentence that includes the number it printed. "
+        "Do not use web search or external network."
     )
     code, body = http(ctx, "POST", f"/sandboxes/{q(ctx.sandbox)}/task", {
         "task": task,
-        "agent_names": [ctx.lobster_a, ctx.lobster_b],
+        "agent_names": [ctx.lobster_a, ctx.crab],
     }, timeout=35)
     require(ctx, "start sandbox team task", code == 200 and body.get("run_id"), body)
     ctx.run_id = str(body["run_id"])
@@ -505,9 +508,14 @@ def run_flow(ctx: Context) -> None:
     code, diag = http(ctx, "GET", f"/sandboxes/{q(ctx.sandbox)}/tasks/{q(ctx.run_id)}/diagnostics", timeout=30)
     require(ctx, "diagnostics endpoint returns run", code == 200 and diag.get("run_id") == ctx.run_id, diagnostics_brief(diag))
     per_agent = diag.get("per_agent_results") or diag.get("agent_runs") or {}
-    require(ctx, "diagnostics include both assigned profiles", ctx.lobster_a in per_agent and ctx.lobster_b in per_agent, sorted(per_agent.keys()))
-    require(ctx, "OpenClaw lobster A completed", per_agent.get(ctx.lobster_a, {}).get("success") is True, per_agent.get(ctx.lobster_a))
-    require(ctx, "OpenClaw lobster B completed", per_agent.get(ctx.lobster_b, {}).get("success") is True, per_agent.get(ctx.lobster_b))
+    require(ctx, "diagnostics include both assigned profiles", ctx.lobster_a in per_agent and ctx.crab in per_agent, sorted(per_agent.keys()))
+    for label, name in (("lobster-costume", ctx.lobster_a), ("crab-costume", ctx.crab)):
+        entry = per_agent.get(name, {})
+        require(ctx, f"Hermes agent ({label}) completed", entry.get("success") is True, entry)
+        require(ctx, f"Hermes agent ({label}) ran in hermes runtime", entry.get("execution_mode") == "hermes" or entry.get("runtime") == "hermes", entry)
+    outputs = (diag.get("run_status") or {}).get("outputs") or {}
+    ran = [n for n in (ctx.lobster_a, ctx.crab) if "42" in str(outputs.get(n) or "")]
+    require(ctx, "both agents report the real python3 output (42)", len(ran) == 2, {n: str(outputs.get(n))[:200] for n in (ctx.lobster_a, ctx.crab)})
 
 
 def emit_json(ctx: Context, ok: bool) -> None:
@@ -532,7 +540,7 @@ def emit_json(ctx: Context, ok: bool) -> None:
 def main() -> int:
     args = parse_args()
     stamp = time.strftime("%m%d%H%M%S")
-    sandbox = args.sandbox or f"nemoclaw-demo-e2e-{stamp}"
+    sandbox = args.sandbox or f"shell-e2e-{stamp[-8:]}"
     display = args.display or f"Demo E2E {stamp}"
     ctx = Context(
         base=args.base.rstrip("/"),

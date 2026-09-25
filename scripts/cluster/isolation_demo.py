@@ -52,9 +52,9 @@ async def reef_team():
         res["C"] = {"secs": round(time.time() - t0), "speakers": speakers, "whiteboard": wb}
 
 # Team A goes first so the secret exists; B and C start while A is still working.
-ta = threading.Thread(target=run_sbx, args=("A", "nemoclaw-pearl", ["Shelldon", "Snips"], A_TASK)); ta.start()
+ta = threading.Thread(target=run_sbx, args=("A", "shell-pearl", ["Shelldon", "Snips"], A_TASK)); ta.start()
 time.sleep(45)
-tb = threading.Thread(target=run_sbx, args=("B", "nemoclaw-captain", ["Clawdia", "Coraline"], B_TASK)); tb.start()
+tb = threading.Thread(target=run_sbx, args=("B", "shell-captain", ["Clawdia", "Coraline"], B_TASK)); tb.start()
 time.sleep(3)
 asyncio.run(reef_team())
 ta.join(); tb.join()

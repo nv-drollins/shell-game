@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Restore the head node's host tools from an offline bundle (no internet):
 #   Node 22 via nvm, NemoClaw v0.0.124 (pre-built tree), OpenShell binaries,
-#   the OpenShell gateway user service, and the NemoClaw sandbox image.
+#   the OpenShell gateway user service, and the NemoClaw Hermes sandbox image.
 # Invoked by install.sh --offline; safe to re-run. Never uses sudo.
 #   restore-host-tools.sh <bundle-dir>
 set -euo pipefail
@@ -21,13 +21,13 @@ load_sandbox_image() {
   # pull. Tagging the loaded ID into the same repository restores the
   # repo@digest reference (the digest is the content, so it is identical).
   local REF REPO DIGEST
-  REF="$(cat "$B/images/openclaw-sandbox.ref")"          # repo@sha256:<digest>
+  REF="$(cat "$B/images/hermes-sandbox.ref")"          # repo@sha256:<digest>
   REPO="${REF%@*}"; DIGEST="${REF#*@}"
   if ! docker image inspect "$REF" >/dev/null 2>&1; then
-    say "loading the NemoClaw sandbox image"
-    zstd -dc "$B/images/openclaw-sandbox.tar.zst" | docker load -q >/dev/null
+    say "loading the NemoClaw Hermes sandbox image"
+    zstd -dc "$B/images/hermes-sandbox.tar.zst" | docker load -q >/dev/null
     docker image inspect "$DIGEST" >/dev/null 2>&1 || die "loaded sandbox image $DIGEST not found"
-    docker tag "$DIGEST" "$REPO:claw-and-order-offline"
+    docker tag "$DIGEST" "$REPO:shell-game-offline"
   fi
   docker image inspect "$REF" >/dev/null 2>&1 || die "sandbox image $REF not available after load"
   say "sandbox image ready"
@@ -78,14 +78,14 @@ say "nemoclaw $(nemoclaw --version | grep -oE '[0-9.]+' | head -1), $(openshell 
 #    (idempotent; mirrors what the online installers append).
 for f in "$HOME/.bashrc" "$HOME/.profile"; do
   [ -f "$f" ] || continue
-  grep -q 'claw-and-order: tool paths' "$f" 2>/dev/null && continue
+  grep -q 'shell-game: tool paths' "$f" 2>/dev/null && continue
   cat >>"$f" <<'EOF'
-# claw-and-order: tool paths (offline install)
+# shell-game: tool paths (offline install)
 export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 EOF
 done
 ( . "$NVM_DIR/nvm.sh" >/dev/null 2>&1 && nvm alias default "${NODE_VER#v}" >/dev/null 2>&1 ) || true
 
-# 5. NemoClaw sandbox image.
+# 5. NemoClaw Hermes sandbox image.
 load_sandbox_image

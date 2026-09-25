@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Build the Claw & Order OFFLINE BUNDLE (run ONCE, on a working, ONLINE head
+#  Build the Shell Game OFFLINE BUNDLE (run ONCE, on a working, ONLINE head
 #  Spark where ./install.sh has already succeeded).
 #
-#      scripts/offline/make-bundle.sh /media/$USER/MYUSB/claw-and-order-offline
+#      scripts/offline/make-bundle.sh /media/$USER/MYUSB/shell-game-offline
 #
 #  The bundle is a plain directory (~95 GB) you copy to any USB drive or disk:
 #
 #    install-offline.sh        entry point at the show (see its --help)
 #    repo/                     this repo (git bundle + working tree)
-#    images/*.tar.zst          docker images: vLLM, NemoClaw sandbox
+#    images/*.tar.zst          docker images: vLLM, NemoClaw Hermes sandbox
 #    hf-cache/                 model weights (HF hub layout, all 4 repos)
 #    host/                     Node 22 (nvm), NemoClaw v0.0.124 built tree,
 #                              OpenShell binaries, NemoClaw image catalog
@@ -71,10 +71,10 @@ mkdir -p "$OUT"/{images,host,python-wheels,repo}
 
 # ---------------------------------------------------------------- repo -------
 say "Repository"
-( cd "$ROOT" && git bundle create "$OUT/repo/claw-and-order.gitbundle" --all >/dev/null 2>&1 ) && ok "git bundle ($(git -C "$ROOT" rev-parse --short HEAD))"
+( cd "$ROOT" && git bundle create "$OUT/repo/shell-game.gitbundle" --all >/dev/null 2>&1 ) && ok "git bundle ($(git -C "$ROOT" rev-parse --short HEAD))"
 rsync -a --delete --exclude .git --exclude node_modules --exclude .venv --exclude '.install*' \
       --exclude .reef-cluster.conf --exclude 'backend/.env*' --exclude '*.db' --exclude data/ \
-      "$ROOT/" "$OUT/repo/claw-and-order/"
+      "$ROOT/" "$OUT/repo/shell-game/"
 cp "$ROOT/scripts/offline/install-offline.sh" "$OUT/install-offline.sh"; chmod +x "$OUT/install-offline.sh"
 ok "working tree + install-offline.sh"
 
@@ -90,13 +90,15 @@ save_image() {  # ref file
 save_image "$VLLM_IMAGE" vllm.tar.zst
 echo "$VLLM_IMAGE" >"$OUT/images/vllm.ref"
 # NemoClaw managed sandbox image: capture the catalog NemoClaw would fetch
-# from GHCR, then save exactly the image it pins.
+# from GHCR, then save exactly the Hermes sandbox image it pins (every reef
+# sandbox is `nemoclaw onboard --agent hermes`).
 "$NVM_NODE/bin/node" "$ROOT/scripts/offline/snapshot-catalog.js" "$NC_SRC" "$OUT/host/managed-image-catalog.json" >/dev/null \
   || die "could not snapshot the NemoClaw managed-image catalog (needs internet)"
-SBX_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["openclaw"]["reference"])' "$OUT/host/managed-image-catalog.json")"
+SBX_REF="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["hermes"]["reference"])' "$OUT/host/managed-image-catalog.json")"
 docker image inspect "$SBX_REF" >/dev/null 2>&1 || docker pull -q "$SBX_REF" >/dev/null || die "cannot pull $SBX_REF"
-save_image "$SBX_REF" openclaw-sandbox.tar.zst
-echo "$SBX_REF" >"$OUT/images/openclaw-sandbox.ref"
+save_image "$SBX_REF" hermes-sandbox.tar.zst
+echo "$SBX_REF" >"$OUT/images/hermes-sandbox.ref"
+rm -f "$OUT/images/openclaw-sandbox."*   # from older bundles
 
 # -------------------------------------------------------------- models -------
 say "Model weights (~75 GB; copied with symlinks resolved per model)"
@@ -155,12 +157,12 @@ say "Checksums (MANIFEST.sha256)"
     | xargs -0 -P "$(nproc)" -n 64 sha256sum | sort -k2 >MANIFEST.sha256 )
 ok "$(wc -l <"$OUT/MANIFEST.sha256") files, $(du -sh "$OUT" | cut -f1) total"
 cat >"$OUT/README.txt" <<EOF
-Claw & Order — offline bundle   (built $(date -Is) from $(hostname), repo $(git -C "$ROOT" rev-parse --short HEAD))
+Shell Game — offline bundle   (built $(date -Is) from $(hostname), repo $(git -C "$ROOT" rev-parse --short HEAD))
 
 At the show, on the HEAD Spark (no internet needed):
     cd <this folder>
     ./install-offline.sh            # asks for the worker Spark's address
 
-Details: repo/claw-and-order/docs/offline-bundle.md
+Details: repo/shell-game/docs/offline-bundle.md
 EOF
 say "Bundle ready: $OUT"

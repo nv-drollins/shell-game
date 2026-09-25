@@ -3,7 +3,7 @@ set -euo pipefail
 
 # NemoClaw Reef — one entry point for setup and daily operation.
 #
-#   ./reef setup     install host prerequisites (Node, openclaw, nemoclaw, openshell)
+#   ./reef setup     install host prerequisites (Node, nemoclaw, openshell)
 #   ./reef check     read-only doctor: prereqs, network, ports, model endpoint
 #   ./reef vllm      start a local vLLM model server (optional; NVIDIA GPU)
 #   ./reef up        sandboxes + backend + frontend (idempotent)
@@ -18,7 +18,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT_DIR/scripts/lib.sh"
 
 # The host CLIs live in ~/.local/bin (nemoclaw, openshell, uv) and nvm's bin
-# (node, npm, openclaw). Non-interactive shells (ssh commands, cron) don't
+# (node, npm). Non-interactive shells (ssh commands, cron) don't
 # source the profiles that add them, so make them visible here.
 export PATH="$HOME/.local/bin:$PATH"
 use_node >/dev/null 2>&1 || true
@@ -42,11 +42,11 @@ BACKEND_PORT="${BACKEND_PORT:-8001}"
 FRONTEND_PORT="${FRONTEND_PORT:-4454}"
 VLLM_PORT="${VLLM_PORT:-8000}"
 BASE_URL="${NEMOCLAW_REEF_LLM_BASE_URL:-http://127.0.0.1:${VLLM_PORT}/v1}"
-BACKEND_LOG="${BACKEND_LOG:-/tmp/nemoclaw-reef-backend.log}"
-FRONTEND_LOG="${FRONTEND_LOG:-/tmp/nemoclaw-reef-frontend.log}"
-BACKEND_PID_FILE="${BACKEND_PID_FILE:-/tmp/nemoclaw-reef-backend.pid}"
-FRONTEND_PID_FILE="${FRONTEND_PID_FILE:-/tmp/nemoclaw-reef-frontend.pid}"
-VLLM_PID_FILE="${VLLM_PID_FILE:-/tmp/nemoclaw-reef-vllm.pid}"
+BACKEND_LOG="${BACKEND_LOG:-/tmp/shell-game-backend.log}"
+FRONTEND_LOG="${FRONTEND_LOG:-/tmp/shell-game-frontend.log}"
+BACKEND_PID_FILE="${BACKEND_PID_FILE:-/tmp/shell-game-backend.pid}"
+FRONTEND_PID_FILE="${FRONTEND_PID_FILE:-/tmp/shell-game-frontend.pid}"
+VLLM_PID_FILE="${VLLM_PID_FILE:-/tmp/shell-game-vllm.pid}"
 
 usage() {
   sed -n '4,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -60,6 +60,32 @@ require_port_free_or_ours() {
   if [[ -z "$pid" ]]; then return 0; fi
   fail "$what port :$port is held by pid $pid ($(proc_cmdline "$pid" | cut -c1-120)).
 Run './reef down' to stop reef services, or free the port and retry." 2
+}
+
+# Claw & Order (or any other NemoClaw Reef checkout) uses the same ports.
+# If ITS backend/frontend holds our port, `reef up` would otherwise find a
+# "healthy" service and silently serve the other app. Stop it (only reef
+# processes — uvicorn nemoclaw_reef / vite — whose cwd is outside this repo).
+# The model containers are shared on purpose and are left alone.
+stop_foreign_reef() {
+  local port what pid cwd cmd
+  for port in "$BACKEND_PORT" "$FRONTEND_PORT"; do
+    pid="$(port_listener_pid "$port")"
+    [[ -n "$pid" ]] || continue
+    cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+    cmd="$(proc_cmdline "$pid")"
+    [[ -n "$cwd" && "$cwd" != "$ROOT_DIR"* ]] || continue
+    [[ "$cmd" =~ uvicorn.*nemoclaw_reef|vite|npm ]] || continue
+    what="another reef app ($cwd)"
+    if [[ "${REEF_KEEP_OTHER_REEF:-0}" == "1" ]]; then
+      fail "port :$port is held by $what. Stop it first (e.g. 'cd ${cwd%/backend}; cd ${cwd%/frontend}; ./reef down')." 2
+    fi
+    warn "port :$port is held by $what — stopping it (set REEF_KEEP_OTHER_REEF=1 to refuse instead)."
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    local deadline=$((SECONDS + 10))
+    while (( SECONDS < deadline )) && kill -0 "$pid" 2>/dev/null; do sleep 0.5; done
+    kill -0 "$pid" 2>/dev/null && { kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true; }
+  done
 }
 
 model_reachable() {
@@ -136,9 +162,9 @@ cmd_up() {
   export NEMOCLAW_REEF_NEMOCLAW_ENDPOINT_URL="$sandbox_endpoint"
   export NEMOCLAW_REEF_NEMOCLAW_MODEL="${NEMOCLAW_REEF_NEMOCLAW_MODEL:-$model_name}"
   export NEMOCLAW_REEF_NEMOCLAW_API_KEY="${NEMOCLAW_REEF_NEMOCLAW_API_KEY:-dummy}"
-  export NEMOCLAW_REEF_OPENCLAW_THINKING_LEVEL="${NEMOCLAW_REEF_OPENCLAW_THINKING_LEVEL:-off}"
 
   # 4. Backend env, then sandboxes (first onboard pulls images: minutes).
+  stop_foreign_reef
   ensure_backend_env "$ROOT_DIR"
   if (( ${#missing[@]} == 0 )) && [[ "${REEF_SKIP_SANDBOXES:-0}" != "1" ]]; then
     say "ensuring starter sandboxes…"
@@ -182,7 +208,7 @@ cmd_up() {
   fi
 
   say ""
-  say "NemoClaw Reef is up:"
+  say "Shell Game (NemoClaw Reef + Hermes Agent) is up:"
   say "  Model:    ${BASE_URL%/} ($model_name)"
   say "  Backend:  http://127.0.0.1:${BACKEND_PORT}"
   say "  Frontend: http://127.0.0.1:${FRONTEND_PORT}"
@@ -232,13 +258,13 @@ cmd_down() {
       if [[ -n "$remote" ]]; then
         found=1
         say "models (worker $w): stopping $(printf '%s ' $remote)"
-        worker_ssh "$w" "bash ~/.claw-and-order/models.sh stop >/dev/null 2>&1 || docker rm -f $(printf '%s ' $remote) >/dev/null" || true
+        worker_ssh "$w" "bash ~/.shell-game/models.sh stop >/dev/null 2>&1 || docker rm -f $(printf '%s ' $remote) >/dev/null" || true
         remote="$(worker_ssh "$w" "docker ps -a --format '{{.Names}}' | grep -E '^reef-(vllm|nemotron|coder)\$' || true" 2>/dev/null)"
         [[ -z "$remote" ]] && say "models (worker $w): stopped" \
           || warn "models (worker $w): still present: $(printf '%s ' $remote)"
       fi
     else
-      warn "models (worker $w): cannot reach the worker over SSH — stop them there with: bash ~/.claw-and-order/models.sh stop"
+      warn "models (worker $w): cannot reach the worker over SSH — stop them there with: bash ~/.shell-game/models.sh stop"
     fi
   fi
   # 3. Legacy single-host `./reef vllm` process, if any.
@@ -329,13 +355,13 @@ for sb in sandboxes:
 cmd_check() {
   local problems=0
   say "== commands"
-  for cmd in git python3 curl docker node npm nemoclaw openshell openclaw; do
+  for cmd in git python3 curl docker node npm nemoclaw openshell; do
     if command -v "$cmd" >/dev/null 2>&1; then
       printf '  %-10s %s\n' "$cmd" "$(command -v "$cmd")"
     else
       printf '  %-10s NOT FOUND\n' "$cmd"
       case "$cmd" in
-        node|npm|nemoclaw|openshell|openclaw) problems=1 ;;
+        node|npm|nemoclaw|openshell) problems=1 ;;
       esac
     fi
   done
