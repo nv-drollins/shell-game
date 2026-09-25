@@ -20,6 +20,8 @@ from typing import Any
 
 
 DEFAULT_BASE = "http://127.0.0.1:4454"
+# Policy preset the run flips on/off to prove the policy API works end to end.
+TOGGLE_PRESET = "weather"
 
 
 @dataclass
@@ -44,7 +46,7 @@ class Context:
     created_agents: list[str] = field(default_factory=list)
     before_policies: list[str] = field(default_factory=list)
     after_policies: list[str] = field(default_factory=list)
-    brave_original: bool | None = None
+    policy_original: bool | None = None
     run_id: str | None = None
     started_at: float = field(default_factory=time.monotonic)
 
@@ -287,23 +289,23 @@ def wait_for_live_sandbox(ctx: Context) -> dict[str, Any] | None:
 
 
 def restore_policy(ctx: Context) -> None:
-    if ctx.brave_original is None:
+    if ctx.policy_original is None:
         return
     code, body = http(ctx, "GET", f"/sandboxes/{q(ctx.sandbox)}/policies", timeout=45)
     if code != 200:
         return
-    current_has_brave = any(
-        isinstance(p, dict) and p.get("name") == "brave" and p.get("enabled")
+    current_enabled = any(
+        isinstance(p, dict) and p.get("name") == TOGGLE_PRESET and p.get("enabled")
         for p in body.get("policies", [])
     )
-    if current_has_brave == ctx.brave_original:
+    if current_enabled == ctx.policy_original:
         return
     code, body = http(ctx, "POST", f"/sandboxes/{q(ctx.sandbox)}/policies", {
-        "preset": "brave",
-        "enabled": ctx.brave_original,
+        "preset": TOGGLE_PRESET,
+        "enabled": ctx.policy_original,
         "dry_run": False,
     }, timeout=60)
-    require(ctx, "restore brave policy", code == 200 and body.get("ok") is True, body)
+    require(ctx, f"restore {TOGGLE_PRESET} policy", code == 200 and body.get("ok") is True, body)
 
 
 def cleanup_agents(ctx: Context) -> None:
@@ -439,18 +441,21 @@ def run_flow(ctx: Context) -> None:
     require(ctx, "assign two Hermes agents for executable task", code == 200, body)
     require(ctx, "assignment includes executable team", set(body.get("assignments", {}).get(ctx.sandbox, [])) == {ctx.lobster_a, ctx.crab}, body.get("assignments"))
 
+    # Toggle a preset that exists in a Hermes sandbox. NemoClaw's Hermes
+    # image has no "brave" preset (Hermes uses Tavily for search); "weather"
+    # is small, always present, and safe to flip on and off.
     ctx.before_policies = enabled_policy_names(ctx, ctx.sandbox)
-    ctx.brave_original = "brave" in ctx.before_policies
-    target_enabled = "brave" not in ctx.before_policies
+    ctx.policy_original = TOGGLE_PRESET in ctx.before_policies
+    target_enabled = TOGGLE_PRESET not in ctx.before_policies
     code, dry = http(ctx, "POST", f"/sandboxes/{q(ctx.sandbox)}/policies", {
-        "preset": "brave",
+        "preset": TOGGLE_PRESET,
         "enabled": target_enabled,
         "dry_run": True,
     }, timeout=45)
     require(ctx, "policy dry-run works", code == 200 and dry.get("ok") is True, dry)
 
     code, applied = http(ctx, "POST", f"/sandboxes/{q(ctx.sandbox)}/policies", {
-        "preset": "brave",
+        "preset": TOGGLE_PRESET,
         "enabled": target_enabled,
         "dry_run": False,
     }, timeout=60)
@@ -459,10 +464,10 @@ def run_flow(ctx: Context) -> None:
     deadline = time.time() + 30
     while True:
         ctx.after_policies = enabled_policy_names(ctx, ctx.sandbox)
-        if ("brave" in ctx.after_policies) is target_enabled or time.time() >= deadline:
+        if (TOGGLE_PRESET in ctx.after_policies) is target_enabled or time.time() >= deadline:
             break
         time.sleep(3)
-    require(ctx, "policy state reflects applied brave toggle", ("brave" in ctx.after_policies) is target_enabled, ctx.after_policies)
+    require(ctx, f"policy state reflects applied {TOGGLE_PRESET} toggle", (TOGGLE_PRESET in ctx.after_policies) is target_enabled, ctx.after_policies)
 
     code, rules = http(ctx, "GET", f"/sandboxes/{q(ctx.sandbox)}/network-rules?status=all", timeout=45)
     require(ctx, "OpenShell network rules endpoint loads", code == 200 and "rules" in rules, rules_brief(rules))

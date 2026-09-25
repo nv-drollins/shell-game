@@ -216,13 +216,17 @@ elif [ -n "$OFFLINE" ]; then
   ok "nemoclaw $(nemoclaw --version 2>/dev/null | grep -oE '[0-9.]+' | head -1), $(openshell --version 2>/dev/null) (from bundle)"
 else
   [ -n "$have_nemoclaw_ver" ] && warn "nemoclaw $have_nemoclaw_ver found — installing pinned $NEMOCLAW_TAG"
-  # NemoClaw's installer ends with a first-run onboarding. Make it a Hermes
-  # sandbox, point it at the head model that is already serving (so it does
-  # NOT download its own 20 GB model), and name it after a Reef starter.
+  # NemoClaw's installer ends with a first-run onboarding we cannot skip.
+  # Make it a Hermes sandbox pointed at the head model that is already
+  # serving (so it does NOT download its own 20 GB model), and give it a
+  # THROWAWAY name: its onboarding uses different flags than Reef's
+  # (GPU passthrough, no local-inference preset), so letting it own a reef
+  # sandbox name would leave one hut different from the other three.
+  # ./reef up creates all four consistently right after this.
   curl -fsSL https://www.nvidia.com/nemoclaw.sh | \
     NEMOCLAW_INSTALL_TAG="$NEMOCLAW_TAG" NEMOCLAW_ACCEPT_THIRD_PARTY_SOFTWARE=1 NEMOCLAW_NO_EXPRESS=1 \
     NEMOCLAW_AGENT=hermes NEMOCLAW_PROVIDER=custom NEMOCLAW_ENDPOINT_URL=http://host.openshell.internal:8000/v1 \
-    NEMOCLAW_MODEL=qwen3.6-35b-a3b COMPATIBLE_API_KEY=dummy NEMOCLAW_SANDBOX_NAME=shell-snips \
+    NEMOCLAW_MODEL=qwen3.6-35b-a3b COMPATIBLE_API_KEY=dummy NEMOCLAW_SANDBOX_NAME=shell-bootstrap \
     bash -s -- --non-interactive >>"$LOG" 2>&1 \
     || warn "NemoClaw installer returned non-zero (often just its onboarding step; checked below)"
   [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1
@@ -235,7 +239,10 @@ fi
 if docker ps -a --format '{{.Names}}' | grep -qx nemoclaw-vllm; then
   docker rm -f nemoclaw-vllm >/dev/null 2>&1 && warn "removed NemoClaw's default nemoclaw-vllm container (Reef uses its own models)"
 fi
-nemoclaw my-assistant destroy --yes >/dev/null 2>&1 || true
+# Drop NemoClaw's own first-run sandboxes; Reef creates the real four.
+for stray in shell-bootstrap my-assistant; do
+  nemoclaw "$stray" destroy --yes >/dev/null 2>&1 && warn "removed NemoClaw's first-run sandbox '$stray' (Reef creates the reef huts itself)"
+done
 
 # --- 4. backend/.env ------------------------------------------------------------
 step "4/6  Configure Reef (backend/.env)"
