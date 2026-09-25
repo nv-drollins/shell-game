@@ -153,6 +153,8 @@ Details, drive requirements, and what does and doesn't work offline:
 ```bash
 ./reef status                         # UI, backend, model, sandboxes
 ./reef up | ./reef down               # app tiers (models keep running)
+./reef down --all                     # also stops the model containers on BOTH Sparks
+./install.sh                          # start everything again after down --all (skips done steps, ~17 min for model load)
 scripts/cluster/models.sh status      # head models
 ssh <worker> bash ~/.claw-and-order/models.sh status   # worker models
 ```
