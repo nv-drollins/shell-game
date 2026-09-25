@@ -95,14 +95,34 @@ try to re-download weights over a slow link.
 
 | Phase | Time |
 |---|---|
-| Build the bundle at home (first time) | ~11 min (image compression + ~75 GB copy); refresh ~1 min |
+| Build the bundle at home (first time) | ~12 min (image compression + ~75 GB copy); refresh ~1 min |
 | Stage the worker share over 1 GbE / 200 GbE | ~10 min / ~3 min |
 | Load vLLM image, copy weights, start 3 models (one at a time) | ~20 min |
-| Restore host tools, create 4 sandboxes, start app, smoke test | ~5 min |
-| **Total at the show** | **~30–35 min**; then a real cross-Spark team task ran in 130 s |
+| Restore host tools, create 4 Hermes sandboxes, start app, smoke test | ~5 min |
+| **Total at the show** | **~30–35 min** |
 
 A failed or interrupted install can be re-run and skips finished steps. A
 re-run with everything already in place took under 5 min.
+
+### Verified on this bundle (Shell Game, 2 × GB10)
+
+Both halves of the matrix were run from a wiped head — no NemoClaw, no
+OpenShell, no gateway, no repo — installing only from the USB drive:
+
+| Run | Result |
+|---|---|
+| **Venue internet up** | 4 Hermes sandboxes Ready, **37/37** e2e checks, cross-Spark team task **47 s**. NemoClaw verified the image against GHCR as normal; the captured catalog stayed unused. |
+| **Both Sparks firewalled** (no internet for hosts *or* containers) | 4 Hermes sandboxes Ready, smoke test passed, cross-Spark team task **88 s** with real code executed. The captured catalog fallback fired. |
+
+In the firewalled run, `_ghcr_reachable()` returned `False` and the onboard
+call received `--temp-managed-runtime-catalog
+~/.shell-game/managed-image-catalog.json`, loading
+`hermes-sandbox@sha256:d8dfe280…` straight from the bundle. With internet up
+the same code passes no catalog flag at all — the online path is never
+bypassed.
+
+Repo file modes were clean (`git status` = 0 modified) after the exFAT copy,
+thanks to the mode reset in `install-offline.sh`.
 
 ## How offline sandboxes work
 
