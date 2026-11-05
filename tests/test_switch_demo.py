@@ -101,6 +101,15 @@ class SwitchTests(unittest.TestCase):
             self.running[host].difference_update(args[2:])
         return ''
 
+    def test_stale_telemetry_restarts_only_affected_daemon(self):
+        counts = {}
+        def http(host, *args, **kw):
+            counts[host] = counts.get(host, 0) + 1
+            return {'telemetryValid': True, 'msSince': 90000 if host == 'worker' and counts[host] == 1 else 100}
+        self.s.http = http
+        self.s.refresh_pair_telemetry()
+        self.assertEqual(self.events, [('worker', ['sudo', '-n', 'systemctl', 'restart', 'pair-daemon'])])
+
     def test_stop_models_retains_containers_and_checks_all_nodes(self):
         self.s.stop_models(self.s.nodes)
         for host in self.s.nodes:
@@ -148,6 +157,7 @@ class SwitchTests(unittest.TestCase):
         self.s.snapshot_membership = lambda: {'head': 'identity'}
         self.s.verify_membership = lambda before: self.events.append(('verify', ['membership']))
         self.s.verify_pair = lambda before: self.events.append(('verify', ['pair']))
+        self.s.refresh_pair_telemetry = lambda: self.events.append(('verify', ['telemetry']))
         self.s.assert_frontends_stopped = lambda: None
         self.s.unblock_ollama = lambda h: self.events.append((h, ['unblock']))
         self.s.warm = lambda h: self.events.append((h, ['warm']))

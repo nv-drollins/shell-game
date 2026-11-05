@@ -245,6 +245,25 @@ class Switcher:
                 require(connection.connect_ex(('127.0.0.1', port)) != 0,
                         f'Shell Game is still listening on :{port}; refusing to load PAIR')
 
+    def refresh_pair_telemetry(self):
+        import time
+        def fresh(host):
+            try:
+                info = self.http(host, 14318, '/v1/node-info', timeout=5)
+                age = info.get('msSince')
+                return info.get('telemetryValid') is True and isinstance(age, (int, float)) and 0 <= age <= 5000
+            except (SwitchError, ValueError):
+                return False
+        for host in self.pair_nodes:
+            if fresh(host):
+                continue
+            print(f'Restarting stale PAIR telemetry on {host}', flush=True)
+            self.remote(host, ['sudo', '-n', 'systemctl', 'restart', 'pair-daemon'])
+            deadline = time.monotonic() + 45
+            while not fresh(host):
+                require(time.monotonic() < deadline, f'PAIR telemetry remains stale on {host}')
+                time.sleep(1)
+
     def to_pair(self):
         self.preflight()
         before = self.snapshot_membership()
@@ -255,6 +274,7 @@ class Switcher:
             self.unblock_ollama(host)
             self.warm(host)
         self.remote(self.control, ['sudo', '-n', 'systemctl', 'start', 'viz-bridge'])
+        self.refresh_pair_telemetry()
         self.verify_membership(before)
         self.verify_pair(before)
         print(f'PAIR ready at http://{self.control}:8800; membership unchanged.')
