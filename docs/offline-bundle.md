@@ -6,20 +6,21 @@ venue there are **no large downloads**. Venue internet is still used when
 it's there (NemoClaw verifies the sandbox image against GHCR, and Beat 4
 reaches real websites), and everything also works with no internet at all.
 
-## What's in the bundle (~83 GB)
+## What's in the bundle (~83 GB for 2 Sparks, ~153 GB for 3 Sparks)
 
 | Part | Size | Used on |
 |---|---|---|
-| Model weights: Qwen3.6-35B NVFP4 | ~22 GB | head |
-| Model weights: Nemotron 3.5 Lightning + DSpark drafter, Qwen3-Coder 30B FP8 | ~53 GB | worker |
-| vLLM image `vllm/vllm-openai:v0.30.0` (zstd) | ~9 GB | both |
-| NemoClaw **Hermes** sandbox image (pinned digest) + its image catalog | ~2.7 GB | head |
+| Model weights: Qwen3.6-35B NVFP4 | ~22 GB | head (Spark 1) |
+| Model weights: Nemotron 3.5 Lightning + DSpark drafter, Qwen3-Coder 30B FP8 | ~53 GB | worker 1 (Spark 2) |
+| Model weights: Nemotron 3.5 Super 120B NVFP4 (when built on a 3-Spark setup) | ~70 GB | worker 2 (Spark 3) |
+| vLLM image `vllm/vllm-openai:v0.30.0` (zstd) | ~9 GB | all Sparks |
+| NemoClaw **Hermes** sandbox image (pinned digest) + its image catalog | ~0.6 GB | head |
 | Node 22, NemoClaw v0.0.124 (pre-built), OpenShell 0.0.116 | ~0.4 GB | head |
 | Backend Python wheels, frontend `node_modules` | ~0.1 GB | head |
-| Repo (git bundle + working tree), `MANIFEST.sha256` | small | head |
+| Repo (clean git bundle + working tree), `MANIFEST.sha256` | small | head |
 
-**USB drive:** 128 GB or larger (the bundle is ~83 GB). Use a **fast USB 3.x SSD-style drive**:
-the vLLM image loads and ~75 GB of weights copy from it. Format **exFAT** or
+**USB drive:** 128 GB+ for 2-Spark bundles or 256 GB+ for 3-Spark bundles. Use a **fast USB 3.x SSD-style drive**:
+the vLLM image loads and model weights copy from it. Format **exFAT** or
 **ext4**; both work because the bundle stores plain files with no symlinks.
 FAT32 does not work (its 4 GB file limit).
 
@@ -74,9 +75,45 @@ It runs in four steps:
    from the bundle, the sandboxes come from the saved image and catalog, and
    the smoke test runs at the end.
 
-Options: `--check` (verify + preflight only), `--single` (one Spark),
-`--yes` with `REEF_WORKER_HOST=…` (unattended). Use `REEF_SKIP_VERIFY=1` to
-skip the checksum pass on a re-run.
+Options: `--check` (verify + preflight only), `--two-node` (2 Sparks),
+`--three-node` (3 Sparks), `--single` (one Spark), `--yes` with
+`REEF_WORKER_HOST=…` / `REEF_WORKER2_HOST=…` (unattended). Use
+`REEF_SKIP_VERIFY=1` to skip the checksum pass on a re-run.
+
+### Onsite IP addresses (Case A vs. Case B)
+
+No IP addresses or lab hostnames are baked into the bundle. When the Sparks get
+new venue IPs `<IP1>` (head/control), `<IP2>` (worker 1), and `<IP3>` (worker 2
+/ PAIR joiner):
+
+- **Case A — Machines are already installed and just got new venue IPs:**
+  1. On `<IP1>` (the head Spark), update Shell Game's `.reef-cluster.conf`,
+     `backend/.env`, and sandbox egress rules (~30 s when models are already up):
+     ```bash
+     cd ~/shell-game
+     REEF_HEAD_HOST=<IP1> REEF_WORKER_HOST=<IP2> REEF_WORKER2_HOST=<IP3> ./install.sh --yes --skip-e2e
+     ```
+  2. If the PAIR demo is co-installed on the same 3 Sparks, update its node
+     list on each Spark:
+     ```bash
+     for h in <IP1> <IP2> <IP3>; do
+       ssh nvidia@$h "cd /media/nvidia/<USB-LABEL>/spark-pair-bundle && bash INSTALL-ONSITE.sh --nodes <IP1>,<IP2>,<IP3>"
+     done
+     ```
+
+- **Case B — Fresh offline install from the USB stick on wiped machines onsite:**
+  Plug the USB drive into `<IP1>` (the head Spark) and run:
+  ```bash
+  cd /media/$USER/<USB-LABEL>/shell-game-offline
+  REEF_HEAD_HOST=<IP1> REEF_WORKER_HOST=<IP2> REEF_WORKER2_HOST=<IP3> bash install-offline.sh --yes
+  ```
+  *(Or run `bash install-offline.sh` with no env vars to be prompted
+  interactively for `<IP1>`, `<IP2>`, and `<IP3>`.)*
+
+After either Case A or Case B finishes on `<IP1>`, `./reef switch pair`,
+`./reef switch shell-game --three-node`, and `./reef switch shell-game --two-node`
+read `.reef-cluster.conf` and `/etc/pairdemo/nodes.json` automatically (always
+run `./reef switch` on the head Spark `<IP1>`).
 
 ## 3. With slow venue internet vs. none at all
 

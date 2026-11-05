@@ -32,6 +32,8 @@ def run(args, **kwargs):
 
 
 def read_config(path):
+    require(path.is_file(),
+            f"{path} not found. Run on the head Spark where Shell Game is installed (or run ./install.sh first).")
     values = {}
     allowed = {'HEAD_HOST', 'WORKER_HOST', 'WORKER2_HOST', 'SAVED_WORKER2_HOST',
                'WORKER_USER', 'HF_CACHE', 'OFFLINE_BUNDLE'}

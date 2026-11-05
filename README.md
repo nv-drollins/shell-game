@@ -232,6 +232,52 @@ ssh <worker> bash ~/.shell-game/models.sh status   # worker models
 - Inside a sandbox, an agent's own history is Hermes':
   `openshell sandbox exec --name shell-snips --no-tty -- hermes -p <profile> sessions list`.
 
+## Changing IP addresses onsite (venue DHCP / static LAN)
+
+No IP addresses or lab hostnames are hardcoded in the repository or offline
+bundle. All site addresses live in gitignored config files generated at install
+time (`~/shell-game/.reef-cluster.conf` + `~/shell-game/backend/.env` for Shell
+Game, and `/etc/pairdemo/nodes.json` for the PAIR demo).
+
+When your 3 Sparks get new venue IPs `<IP1>` (head/control), `<IP2>` (worker 1),
+and `<IP3>` (worker 2 / PAIR joiner):
+
+### Case A: Machines are already installed and just got new venue IPs
+
+1. **Update Shell Game (run on `<IP1>`, the head Spark):**
+   ```bash
+   cd ~/shell-game
+   REEF_HEAD_HOST=<IP1> REEF_WORKER_HOST=<IP2> REEF_WORKER2_HOST=<IP3> ./install.sh --yes --skip-e2e
+   ```
+   *(For 2-Spark mode, omit `REEF_WORKER2_HOST=<IP3>` and pass `--two-node`.)*
+   If the models are already running, this finishes in ~30 seconds: it rewrites
+   `.reef-cluster.conf` and `backend/.env`, adds the scoped sandbox egress
+   rules for the new worker IPs, and restarts the backend/UI.
+
+2. **Update PAIR Demo (if co-installed on the same 3 Sparks):**
+   ```bash
+   for h in <IP1> <IP2> <IP3>; do
+     ssh nvidia@$h "cd /media/nvidia/<USB>/spark-pair-bundle && bash INSTALL-ONSITE.sh --nodes <IP1>,<IP2>,<IP3>"
+   done
+   ```
+
+### Case B: Fresh offline install from the USB stick on wiped machines onsite
+
+Plug the USB drive into `<IP1>` (the head Spark) and run:
+
+```bash
+cd /media/$USER/<USB>/shell-game-offline
+REEF_HEAD_HOST=<IP1> REEF_WORKER_HOST=<IP2> REEF_WORKER2_HOST=<IP3> bash install-offline.sh --yes
+```
+
+*(Or run `bash install-offline.sh` without environment variables and it will
+prompt interactively for `<IP1>`, `<IP2>`, and `<IP3>`.)*
+
+Once either Case A or Case B has run on `<IP1>`, `./reef switch pair` and
+`./reef switch shell-game` read `.reef-cluster.conf` and `/etc/pairdemo/nodes.json`
+automatically and never need IPs passed to them. Note: always run `./reef` and
+`./reef switch` **on the head Spark (`<IP1>`)** where `.reef-cluster.conf` lives.
+
 ## Troubleshooting
 
 | Symptom | Fix |

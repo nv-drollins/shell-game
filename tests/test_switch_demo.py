@@ -25,6 +25,17 @@ class ConfigSafetyTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
 
 
+    def test_missing_config_raises_actionable_switch_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "scripts/cluster/switch-demo.sh"
+            script.parent.mkdir(parents=True)
+            shutil.copyfile(SCRIPT, script)
+            result = subprocess.run(["bash", str(script), "status"], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(".reef-cluster.conf not found", result.stderr)
+            self.assertIn("Run on the head Spark", result.stderr)
+
     def test_all_ssh_checked_before_any_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
