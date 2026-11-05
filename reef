@@ -7,8 +7,9 @@ set -euo pipefail
 #   ./reef check     read-only doctor: prereqs, network, ports, model endpoint
 #   ./reef vllm      start a local vLLM model server (optional; NVIDIA GPU)
 #   ./reef up        sandboxes + backend + frontend (idempotent)
-#   ./reef down      stop frontend + backend; --all also stops the model containers (both Sparks)
+#   ./reef down      stop frontend + backend; --all also stops the model containers (all Sparks)
 #   ./reef status    what is running, where, and whether it is healthy
+#   ./reef switch    switch the cluster between 'pair' and 'shell-game' (--two-node / --three-node)
 #
 # Every knob is an environment variable — see .env.example for the backend
 # surface and scripts/launch_vllm.sh for the model-server surface.
@@ -220,17 +221,19 @@ cmd_up() {
 # These are Docker containers, not processes started by `./reef vllm`, so they
 # are tracked by container name. The worker is read from .reef-cluster.conf.
 MODELS_SH="$ROOT_DIR/scripts/cluster/models.sh"
-cluster_worker() {
-  local conf="$ROOT_DIR/.reef-cluster.conf" WORKER_HOST="" WORKER_USER=""
+cluster_workers() {
+  local conf="$ROOT_DIR/.reef-cluster.conf" WORKER_HOST="" WORKER2_HOST="" WORKER_USER=""
   [[ -f "$conf" ]] || return 1
   # shellcheck source=/dev/null
   . "$conf"
-  [[ -n "$WORKER_HOST" ]] || return 1
-  printf '%s@%s\n' "${WORKER_USER:-$(id -un)}" "$WORKER_HOST"
+  local u="${WORKER_USER:-$(id -un)}" found=0
+  if [[ -n "${WORKER_HOST:-}" ]]; then printf '%s@%s\n' "$u" "$WORKER_HOST"; found=1; fi
+  if [[ -n "${WORKER2_HOST:-}" ]]; then printf '%s@%s\n' "$u" "$WORKER2_HOST"; found=1; fi
+  (( found ))
 }
-worker_ssh() { ssh -o BatchMode=yes -o ConnectTimeout=6 "$@"; }
+worker_ssh() { ssh -n -o BatchMode=yes -o ConnectTimeout=6 "$@"; }
 reef_model_containers() {  # names of reef model containers on this host
-  docker ps -a --format '{{.Names}}' 2>/dev/null | grep -E '^reef-(vllm|nemotron|coder)$' || true
+  docker ps -a --format '{{.Names}}' 2>/dev/null | grep -E '^reef-(vllm|nemotron|coder|super)$' || true
 }
 
 cmd_down() {
@@ -251,29 +254,30 @@ cmd_down() {
     [[ -z "$(reef_model_containers)" ]] && say "models (this node): stopped" \
       || warn "models (this node): still present: $(reef_model_containers | tr '\n' ' ')"
   fi
-  # 2. Model containers on the worker (cluster installs).
-  if w="$(cluster_worker)"; then
+  # 2. Model containers on worker(s) (cluster installs).
+  while IFS= read -r w; do
+    [[ -n "$w" ]] || continue
     local remote
-    if remote="$(worker_ssh "$w" "docker ps -a --format '{{.Names}}' | grep -E '^reef-(vllm|nemotron|coder)\$' || true" 2>/dev/null)"; then
+    if remote="$(worker_ssh "$w" "docker ps -a --format '{{.Names}}' | grep -E '^reef-(vllm|nemotron|coder|super)\$' || true" 2>/dev/null)"; then
       if [[ -n "$remote" ]]; then
         found=1
         say "models (worker $w): stopping $(printf '%s ' $remote)"
         worker_ssh "$w" "bash ~/.shell-game/models.sh stop >/dev/null 2>&1 || docker rm -f $(printf '%s ' $remote) >/dev/null" || true
-        remote="$(worker_ssh "$w" "docker ps -a --format '{{.Names}}' | grep -E '^reef-(vllm|nemotron|coder)\$' || true" 2>/dev/null)"
+        remote="$(worker_ssh "$w" "docker ps -a --format '{{.Names}}' | grep -E '^reef-(vllm|nemotron|coder|super)\$' || true" 2>/dev/null)"
         [[ -z "$remote" ]] && say "models (worker $w): stopped" \
           || warn "models (worker $w): still present: $(printf '%s ' $remote)"
       fi
     else
       warn "models (worker $w): cannot reach the worker over SSH — stop them there with: bash ~/.shell-game/models.sh stop"
     fi
-  fi
+  done < <(cluster_workers || true)
   # 3. Legacy single-host `./reef vllm` process, if any.
   if [[ -f "$VLLM_PID_FILE" ]] || [[ -n "$(port_listener_pid "$VLLM_PORT")" ]]; then
     stop_service "vllm" "$VLLM_PID_FILE" "$VLLM_PORT" 'vllm' || true
   elif (( ! found )); then
     say "models: none running"
   fi
-  say "Start again with ./install.sh (re-uses everything on disk; ~15–20 min while models load) or scripts/cluster/models.sh head|worker then ./reef up."
+  say "Start again with ./install.sh (re-uses everything on disk; ~15–20 min while models load) or scripts/cluster/models.sh head|worker|worker2 then ./reef up."
 }
 
 _tier_status() {
@@ -308,7 +312,8 @@ cmd_status() {
     _tier_status "vllm" "$VLLM_PORT" "http://127.0.0.1:${VLLM_PORT}/v1/models" "$VLLM_PID_FILE" || true
   fi
   local w remote
-  if w="$(cluster_worker)"; then
+  while IFS= read -r w; do
+    [[ -n "$w" ]] || continue
     if remote="$(worker_ssh "$w" "docker ps -a --filter name=^reef- --format '{{.Names}}|{{.Status}}'" 2>/dev/null)"; then
       if [[ -n "$remote" ]]; then
         printf '%s\n' "$remote" | while IFS='|' read -r c st; do printf '  %-14s    %s   (worker %s)\n' "$c" "$st" "${w#*@}"; done
@@ -318,7 +323,7 @@ cmd_status() {
     else
       printf '  %-14s    %s\n' "worker" "unreachable over SSH (${w#*@})"
     fi
-  fi
+  done < <(cluster_workers || true)
   _tier_status "backend" "$BACKEND_PORT" "http://127.0.0.1:${BACKEND_PORT}/health" "$BACKEND_PID_FILE" || ok=1
   _tier_status "frontend" "$FRONTEND_PORT" "http://127.0.0.1:${FRONTEND_PORT}" "$FRONTEND_PID_FILE" || ok=1
 
@@ -429,6 +434,7 @@ case "${1:-}" in
   up)     shift; cmd_up "$@" ;;
   down)   shift; cmd_down "$@" ;;
   status) shift; cmd_status "$@" ;;
+  switch) shift; exec bash "$ROOT_DIR/scripts/cluster/switch-demo.sh" "$@" ;;
   -h|--help|help|"") usage; [[ "${1:-}" == "" ]] && exit 64 || exit 0 ;;
   *) usage >&2; exit 64 ;;
 esac

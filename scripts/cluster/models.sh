@@ -3,6 +3,7 @@
 #
 #   scripts/cluster/models.sh head      # Qwen3.6-35B-A3B NVFP4 on :8000
 #   scripts/cluster/models.sh worker    # Nemotron 3.5 Lightning :8000 + Qwen3-Coder :8010
+#   scripts/cluster/models.sh worker2   # Nemotron 3.5 Super 120B NVFP4 (+MTP) on :8000
 #   scripts/cluster/models.sh status    # show what's running
 #   scripts/cluster/models.sh stop      # remove this node's reef model containers
 #
@@ -80,6 +81,15 @@ wait_ready() {  # port name
 launch() {  # name port -- vllm args...
   local name="$1" port="$2"; shift 2
   if ready "$port"; then say "== $name already serving on :$port"; return 0; fi
+  # Reuse an existing stopped container if it matches the image so compiled
+  # Triton/FlashInfer/torch.compile caches inside the container survive stops.
+  if docker ps -a --filter "name=^${name}$" --format '{{.Image}}' 2>/dev/null | grep -qx "$IMG"; then
+    say "== starting existing container $name on :$port"
+    if docker start "$name" >/dev/null 2>&1 && wait_ready "$port" "$name"; then
+      return 0
+    fi
+    say "   existing $name did not start cleanly; recreating…"
+  fi
   say "== starting $name on :$port"
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --gpus all --ipc host \
@@ -132,16 +142,28 @@ worker_node() {
     --max-model-len 131072 --gpu-memory-utilization 0.40 --max-num-seqs 8
 }
 
+worker2_node() {
+  say "== worker2 models (Spark 3 — Nemotron 3.5 Super 120B)"
+  download nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4 68
+  launch reef-super 8000 nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4 \
+    --served-model-name nemotron-3.5-super --trust-remote-code \
+    --enable-prefix-caching \
+    --speculative-config '{"method":"mtp","num_speculative_tokens":3}' \
+    --reasoning-parser nemotron_v3 --enable-auto-tool-choice --tool-call-parser qwen3_coder \
+    --max-model-len 131072 --gpu-memory-utilization 0.80 --max-num-seqs 4
+}
+
 case "$ROLE" in
-  head)   preflight; head_node ;;
-  worker) preflight; worker_node ;;
+  head)    preflight; head_node ;;
+  worker)  preflight; worker_node ;;
+  worker2) preflight; worker2_node ;;
   status)
-    for c in reef-vllm:8000 reef-nemotron:8000 reef-coder:8010; do
+    for c in reef-vllm:8000 reef-nemotron:8000 reef-coder:8010 reef-super:8000; do
       n="${c%%:*}"; p="${c##*:}"
       docker ps -a --filter "name=^${n}$" --format '{{.Names}}' | grep -q . || continue
       if ready "$p"; then s=READY; else s="$(docker ps -a --filter "name=^${n}$" --format '{{.Status}}')"; fi
       printf '  %-14s :%-5s %s\n' "$n" "$p" "$s"
     done ;;
-  stop)   docker rm -f reef-vllm reef-nemotron reef-coder 2>/dev/null | sed 's/^/  removed /'; true ;;
-  *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 64 ;;
+  stop)   docker rm -f reef-vllm reef-nemotron reef-coder reef-super 2>/dev/null | sed 's/^/  removed /'; true ;;
+  *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 64 ;;
 esac

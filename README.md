@@ -1,10 +1,10 @@
 # 🐚 Shell Game
 
-**NemoClaw Reef on a two-DGX-Spark cluster, with every agent running
+**NemoClaw Reef on a two- or three-DGX-Spark cluster, with every agent running
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) inside its
 sandbox.** A browser-based "reef" of AI agents that work in real, isolated
 **NVIDIA NemoClaw / OpenShell sandboxes**. Each agent is a Hermes profile
-pinned to its own model on one of the two Sparks, with live per-Spark GPU
+pinned to its own model across the Sparks, with live per-Spark GPU
 telemetry. Agents write and run real code, network egress is deny-by-default
 with human approval, and sandboxes provably can't see each other.
 
@@ -20,27 +20,27 @@ booth demo script.
 > profile inside the sandbox. See [What changed vs Claw & Order](#what-changed-vs-claw--order).
 
 ```text
- Spark 1 (head)                                   Spark 2 (worker)
- ┌───────────────────────────────────────────┐    ┌──────────────────────────────────────┐
- │ Reef UI :4454  ◄── browsers               │    │ reef-nemotron :8000                  │
- │ Reef backend :8001                        │    │   Nemotron 3.5 Lightning 30B NVFP4   │
- │ 4 NemoClaw Hermes sandboxes ──────────────┼───►│   + DSpark speculative decoding      │
- │   │ one Hermes profile per agent          │    │ reef-coder :8010                     │
- │   │ scoped egress, one rule per model     │    │   Qwen3-Coder 30B-A3B FP8            │
- │   ▼                                       │    └──────────────────────────────────────┘
- │ reef-vllm :8000  Qwen3.6 35B-A3B NVFP4    │
- └───────────────────────────────────────────┘
+ Spark 1 (head)                         Spark 2 (worker 1)                     Spark 3 (worker 2, optional)
+ ┌─────────────────────────────────┐    ┌────────────────────────────────┐    ┌────────────────────────────────┐
+ │ Reef UI :4454  ◄── browsers     │    │ reef-nemotron :8000            │    │ reef-super :8000               │
+ │ Reef backend :8001              │    │   Nemotron 3.5 Lightning 30B   │    │   Nemotron 3.5 Super 120B      │
+ │ 4 NemoClaw Hermes sandboxes ────┼───►│   + DSpark speculative decode  ├───►│   NVFP4 + native MTP           │
+ │   │ one Hermes profile / agent  │    │ reef-coder :8010               │    └────────────────────────────────┘
+ │   │ scoped egress per model     │    │   Qwen3-Coder 30B-A3B FP8      │
+ │   ▼                             │    └────────────────────────────────┘
+ │ reef-vllm :8000 Qwen3.6 35B     │
+ └─────────────────────────────────┘
 ```
 
-| Agent | Role | Model | Spark |
+| Agent | Role | Model (2-Spark) | Model (3-Spark) |
 |---|---|---|---|
-| Clawdia | researcher | Nemotron 3.5 Lightning | 2 |
-| Shelldon | analyst | Nemotron 3.5 Lightning | 2 |
-| Coraline | critic / fact-checker | Nemotron 3.5 Lightning | 2 |
-| Snips | coder | Qwen3-Coder 30B | 2 |
-| Reefus | planner | Qwen3.6 35B | 1 |
-| Pearl | writer | Qwen3.6 35B | 1 |
-| Captain Claw | lead | Qwen3.6 35B | 1 |
+| Clawdia | researcher | Nemotron 3.5 Lightning (Spark 2) | Nemotron 3.5 Lightning (Spark 2) |
+| Shelldon | analyst | Nemotron 3.5 Lightning (Spark 2) | Nemotron 3.5 Lightning (Spark 2) |
+| Coraline | critic / fact-checker | Nemotron 3.5 Lightning (Spark 2) | **Nemotron 3.5 Super 120B (Spark 3)** |
+| Snips | coder | Qwen3-Coder 30B (Spark 2) | Qwen3-Coder 30B (Spark 2) |
+| Reefus | planner | Qwen3.6 35B (Spark 1) | Qwen3.6 35B (Spark 1) |
+| Pearl | writer | Qwen3.6 35B (Spark 1) | Qwen3.6 35B (Spark 1) |
+| Captain Claw | lead | Qwen3.6 35B (Spark 1) | **Nemotron 3.5 Super 120B (Spark 3)** |
 
 You can reassign any agent's model live from the UI; the next turn uses it.
 
@@ -213,8 +213,12 @@ offline: **[docs/offline-bundle.md](docs/offline-bundle.md)**.
 ```bash
 ./reef status                         # UI, backend, model, sandboxes
 ./reef up | ./reef down               # app tiers (models keep running)
-./reef down --all                     # also stops the model containers on BOTH Sparks
-./install.sh                          # start everything again after down --all (skips done steps, ~17 min for model load)
+./reef down --all                     # also stops the model containers on all Sparks
+./reef switch status                  # show PAIR vs Shell Game state across all Sparks
+./reef switch pair                    # switch cluster to PAIR demo (:8800, preserves membership)
+./reef switch shell-game --three-node # switch cluster to 3-Spark Shell Game (:4454)
+./reef switch shell-game --two-node   # switch cluster to 2-Spark Shell Game (:4454)
+./install.sh                          # start everything again after down --all (skips done steps)
 scripts/cluster/models.sh status      # head models
 ssh <worker> bash ~/.shell-game/models.sh status   # worker models
 ```
