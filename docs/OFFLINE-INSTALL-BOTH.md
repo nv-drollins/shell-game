@@ -119,8 +119,9 @@ bash "$USB/spark-pair-bundle/INSTALL-ONSITE.sh" --nodes "$NODE1,$NODE2,$NODE3"
 ssh "$USER@$NODE2" "bash ~/spark-pair-bundle/INSTALL-ONSITE.sh --nodes $NODE1,$NODE2,$NODE3"
 ssh "$USER@$NODE3" "bash ~/spark-pair-bundle/INSTALL-ONSITE.sh --nodes $NODE1,$NODE2,$NODE3"
 
-# 3. Bootstrap the PAIR cluster from Node 1 (pair Node 2; optionally pair Node 3 or leave detached for stage beat)
+# 3. Bootstrap the PAIR cluster from Node 1 (pair Node 2; wait for background pairing + mDNS sync)
 curl -4 -s -X POST "http://127.0.0.1:8800/api/pair/start?ip=$NODE2"
+while curl -4 -s http://127.0.0.1:8800/api/pair/status | grep -qE '"phase": "(inviting|joining)"'; do sleep 1; done
 echo
 bash "$USB/spark-pair-bundle/repo/scripts/preflight.sh"
 ```
