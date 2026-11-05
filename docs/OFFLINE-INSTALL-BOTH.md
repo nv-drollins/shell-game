@@ -55,28 +55,51 @@ done
 
 ## Step 2: Configure the 3-Node 200 GbE CX7 Ring Fabric (`192.168.10..15.0/24`)
 
-Still on **Node 1**, run the L2 fabric discovery and netplan setup from the USB bundle so the 200 GbE QSFP ports are assigned non-colliding `192.168.10..15.0/24` addresses:
+Still on **Node 1**, run the L2 fabric discovery (`--discover`), stage the ring plans (`--stage`), apply the generated netplan YAML on all 3 nodes, and verify the ring:
 
 ```bash
-# Copy the L2 discovery script to all 3 nodes
+# 1. Copy the L2 discovery script to all 3 nodes
 for h in $NODE1 $NODE2 $NODE3; do
   scp -q "$USB/shell-game-offline/repo/shell-game/scripts/cluster/detect_and_configure_cluster_networking.py" \
     "$USER@$h:/tmp/detect_and_configure_cluster_networking.py"
 done
 
-# Run 20-second L2 neighbor discovery & apply /etc/netplan/40-cx7.yaml on all 3 nodes in parallel
-ssh "$USER@$NODE1" "sudo python3 /tmp/detect_and_configure_cluster_networking.py --apply-netplan-yaml --base-octet 10 --primary" &
-ssh "$USER@$NODE2" "sudo python3 /tmp/detect_and_configure_cluster_networking.py --apply-netplan-yaml --base-octet 10" &
-ssh "$USER@$NODE3" "sudo python3 /tmp/detect_and_configure_cluster_networking.py --apply-netplan-yaml --base-octet 10" &
+# 2. Run 20-second L2 neighbor discovery in parallel (use ssh -n so background jobs don't stop)
+rm -rf /tmp/cx7-reports /tmp/cx7-plans
+mkdir -p /tmp/cx7-reports
+for h in $NODE1 $NODE2 $NODE3; do
+  ssh -n "$USER@$h" "sudo rm -f /tmp/cx7-report.json && sudo python3 /tmp/detect_and_configure_cluster_networking.py --discover /tmp/cx7-report.json" &
+done
 wait
 
-# Verify the 3-node ring and seed SSH host keys for the new 200 GbE fabric IPs
-bash "$USB/shell-game-offline/repo/shell-game/scripts/cluster/setup-cluster.sh" --check "$NODE1" "$NODE2" "$NODE3"
+# 3. Pull the 3 discovery reports and stage the ring3 netplan files
 for h in $NODE1 $NODE2 $NODE3; do
-  for fip in $(ssh "$USER@$h" "ip -4 -o addr show | awk '\$2 ~ /^(enp1s0|enP2p1)/ {split(\$4,a,\"/\"); print a[1]}'"); do
+  scp -q "$USER@$h:/tmp/cx7-report.json" "/tmp/cx7-reports/$h.json"
+done
+bash "$USB/shell-game-offline/repo/shell-game/scripts/cluster/setup-cluster.sh" \
+  --stage /tmp/cx7-plans --reports /tmp/cx7-reports --topology ring3 "$NODE1" "$NODE2" "$NODE3"
+
+# 4. Apply the staged netplan YAML on each node (cleaning any stale NM CX7 profiles)
+for h in $NODE1 $NODE2 $NODE3; do
+  mid=$(ssh -n "$USER@$h" "cat /etc/machine-id")
+  scp -q "/tmp/cx7-plans/$mid.yaml" "$USER@$h:/tmp/60-shell-game-cx7.yaml"
+  ssh -n "$USER@$h" '
+    nmcli -t -f UUID,NAME con show 2>/dev/null | grep -E "netplan-(enp1s0|enP2p1)" | cut -d: -f1 | xargs -rn1 sudo nmcli con delete >/dev/null 2>&1 || true
+    sudo rm -f /etc/netplan/90-NM-*.yaml /etc/netplan/40-cx7.yaml
+    sudo install -m 600 /tmp/60-shell-game-cx7.yaml /etc/netplan/60-shell-game-cx7.yaml
+    sudo netplan apply
+  '
+done
+sleep 3
+
+# 5. Seed SSH host keys for all management + 200 GbE fabric IPs and verify the ring
+for h in $NODE1 $NODE2 $NODE3; do
+  ssh-keyscan -T 3 "$h" >> ~/.ssh/known_hosts 2>/dev/null || true
+  for fip in $(ssh -n "$USER@$h" "ip -4 -o addr show | awk '\$2 ~ /^(enp1s0|enP2p1)/ {split(\$4,a,\"/\"); print a[1]}'"); do
     ssh-keyscan -T 3 "$fip" >> ~/.ssh/known_hosts 2>/dev/null || true
   done
 done
+bash "$USB/shell-game-offline/repo/shell-game/scripts/cluster/setup-cluster.sh" --check "$NODE1" "$NODE2" "$NODE3"
 ```
 
 ---
