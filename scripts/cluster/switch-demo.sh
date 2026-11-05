@@ -280,7 +280,8 @@ class Switcher:
             self.block_ollama(host)
         if topology == 2 and self.third:
             self.stop_models([self.third])
-        env = {**os.environ, 'REEF_HEAD_HOST': self.head, 'REEF_WORKER_HOST': self.worker,
+        base_env = {k: v for k, v in os.environ.items() if not k.startswith('NEMOCLAW_REEF_')}
+        env = {**base_env, 'REEF_HEAD_HOST': self.head, 'REEF_WORKER_HOST': self.worker,
                'REEF_WORKER2_HOST': self.third, 'REEF_WORKER_USER': self.user,
                'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
         if self.cfg.get('HF_CACHE'):

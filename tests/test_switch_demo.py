@@ -328,6 +328,20 @@ class SwitchTests(unittest.TestCase):
         self.assertEqual(calls[-1], ['verified-stopped'])
 
 
+    def test_switch_does_not_leak_parent_nemoclaw_env_into_installer(self):
+        with tempfile.TemporaryDirectory() as bundle:
+            self.s.cfg = {'OFFLINE_BUNDLE': bundle, 'SAVED_WORKER2_HOST': 'third'}
+            self.s.block_ollama = lambda h: None
+            self.s.snapshot_membership = lambda: {}
+            self.s.verify_membership = lambda before: None
+            self.s.verify_shell_game = lambda topology: None
+            calls = []
+            with patch.dict(os.environ, {'NEMOCLAW_REEF_MODEL_ROSTER': 'stale-roster'}, clear=False), \
+                 patch.dict(self.mod, run=lambda args, **kw: calls.append((args, kw)) or ''):
+                self.s.to_shell_game(2)
+            _, kwargs = calls[-1]
+            self.assertNotIn('NEMOCLAW_REEF_MODEL_ROSTER', kwargs['env'])
+
     def test_three_node_uses_remembered_worker_and_keeps_super(self):
         with tempfile.TemporaryDirectory() as bundle:
             self.s.cfg = {'OFFLINE_BUNDLE': bundle, 'SAVED_WORKER2_HOST': 'third'}
