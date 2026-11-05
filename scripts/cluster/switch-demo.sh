@@ -167,10 +167,19 @@ class Switcher:
         require(isinstance(body, dict) and not body.get('error'), f'{host}:{port}{path}: {body}')
         return body
 
-    def warm(self, host, port=11434):
-        body = self.http(host, port, '/api/generate',
-                         {'model': self.model, 'prompt': 'hi', 'stream': False,
-                          'keep_alive': -1, 'options': {'num_predict': 1}}, timeout=180)
+    def warm(self, host, port=11434, startup_wait=45, poll_interval=1.0):
+        import time
+        deadline = time.monotonic() + startup_wait
+        while True:
+            try:
+                body = self.http(host, port, '/api/generate',
+                                 {'model': self.model, 'prompt': 'hi', 'stream': False,
+                                  'keep_alive': -1, 'options': {'num_predict': 1}}, timeout=180)
+                break
+            except SwitchError as exc:
+                if time.monotonic() >= deadline or ('connect to 127.0.0.1' not in str(exc) and 'Connection refused' not in str(exc)):
+                    raise
+                time.sleep(poll_interval)
         require(body.get('done') is True and body.get('model') == self.model
                 and isinstance(body.get('response'), str), f'No completed inference on {host}: {body}')
 

@@ -163,6 +163,17 @@ class SwitchTests(unittest.TestCase):
         self.assertFalse(any('/api/pair/' in ' '.join(a) for _, a in self.events))
 
 
+    def test_warm_retries_transient_startup_refusal_until_ready(self):
+        attempts = []
+        def http(host, port, path, payload=None, timeout=15):
+            attempts.append((host, port, path))
+            if len(attempts) < 3:
+                raise self.mod['SwitchError']('Failed to connect to 127.0.0.1 port 11434')
+            return {'done': True, 'model': 'custom:4b', 'response': 'hi'}
+        self.s.http = http
+        self.s.warm('head', poll_interval=0)
+        self.assertEqual(len(attempts), 3)
+
     def test_warm_requires_real_json_completion(self):
         for body in ['{"error":"model missing"}', '{"done":false}', 'not json',
                      '{"done":true,"model":"wrong"}', '{}']:
