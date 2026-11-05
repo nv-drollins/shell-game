@@ -74,7 +74,7 @@ class ExistingFabric(unittest.TestCase):
             if mutation == 'linkdown': next(iter(nodes[0]['links'].values()))['carrier'] = 0
             if mutation == 'slow': next(iter(nodes[0]['links'].values()))['speed'] = 1000
             if mutation == 'disjoint': nodes[1]['addresses'].pop(0)
-            if mutation == 'management': nodes[0]['addresses'].append({'ifname': 'enP7s7', 'addr_info': [{'family': 'inet', 'local': '192.168.1.159', 'prefixlen': 16}]})
+            if mutation == 'management': nodes[0]['addresses'].append({'ifname': 'enP7s7', 'addr_info': [{'family': 'inet', 'local': '192.168.1.11', 'prefixlen': 16}]})
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 fabric.verify_existing(nodes, lambda *x: None)
 
