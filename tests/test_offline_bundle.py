@@ -124,7 +124,8 @@ class BundleTests(unittest.TestCase):
 
     def test_host_archive_keeps_runtime_credential_code(self):
         host = self.base / 'host'
-        host.mkdir()
+        (host / 'dist/lib/credentials').mkdir(parents=True)
+        (host / 'dist/lib/credentials/store.js').write_text('export function store() {}')
         (host / 'credentials.js').write_text('export function credentials() {}')
         (host / 'secret-manager.js').write_text('export function manager() {}')
         self.env.update(SOURCE=str(host), ARCHIVE=str(self.base / 'host.tar.zst'))
@@ -132,6 +133,7 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         decoded = subprocess.run(['zstd', '-dc', self.env['ARCHIVE']], capture_output=True, check=True)
         listing = subprocess.run(['tar', '-tf', '-'], input=decoded.stdout, capture_output=True, check=True).stdout.decode()
+        self.assertIn('dist/lib/credentials/store.js', listing)
         self.assertIn('credentials.js', listing)
         self.assertIn('secret-manager.js', listing)
 

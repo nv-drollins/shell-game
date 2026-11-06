@@ -43,7 +43,7 @@ fi
 "$NODE_BIN/node" --version >/dev/null || die "restored node does not run"
 
 # 2. NemoClaw pre-built source tree (dist/ + node_modules/ included).
-if [ "$(cat "$HOME/.nemoclaw/source/.version" 2>/dev/null)" != "0.0.124" ] || [ ! -d "$HOME/.nemoclaw/source/dist" ]; then
+if [ "$(cat "$HOME/.nemoclaw/source/.version" 2>/dev/null)" != "0.0.124" ] || [ ! -d "$HOME/.nemoclaw/source/dist" ] || ! "$NODE_BIN/node" "$HOME/.nemoclaw/source/bin/nemoclaw.js" --version >/dev/null 2>&1; then
   say "restoring NemoClaw v0.0.124"
   rm -rf "$HOME/.nemoclaw/source"; mkdir -p "$HOME/.nemoclaw"
   zstd -dc "$B/host/nemoclaw-source.tar.zst" | tar -C "$HOME/.nemoclaw" -xf -

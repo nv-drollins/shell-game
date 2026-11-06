@@ -236,7 +236,7 @@ done
 archive_host() {
   local source="$1" archive="$2" item="$3"
   tar -C "$source" -cf - --exclude .cache --exclude .git --exclude '.env*' \
-    --exclude credentials --exclude credentials.json --exclude credentials.yaml --exclude credentials.yml \
+    --exclude credentials.json --exclude credentials.yaml --exclude credentials.yml \
     --exclude '.credentials*' --exclude secrets.json --exclude secrets.yaml --exclude secrets.yml \
     --exclude '*.key' \
     --exclude 'id_rsa*' --exclude 'id_ed25519*' --exclude .ssh --exclude .aws \
