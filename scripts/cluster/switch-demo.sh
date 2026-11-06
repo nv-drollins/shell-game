@@ -167,7 +167,7 @@ class Switcher:
         require(isinstance(body, dict) and not body.get('error'), f'{host}:{port}{path}: {body}')
         return body
 
-    def warm(self, host, port=11434, startup_wait=45, poll_interval=1.0):
+    def warm(self, host, port=11434, startup_wait=90, poll_interval=1.0):
         import time
         deadline = time.monotonic() + startup_wait
         while True:
@@ -177,7 +177,9 @@ class Switcher:
                                   'keep_alive': -1, 'options': {'num_predict': 1}}, timeout=180)
                 break
             except SwitchError as exc:
-                if time.monotonic() >= deadline or ('connect to 127.0.0.1' not in str(exc) and 'Connection refused' not in str(exc)):
+                if time.monotonic() >= deadline or not any(
+                    msg in str(exc) for msg in ('connect to 127.0.0.1', 'Connection refused', 'Empty reply from server', 'Recv failure')
+                ):
                     raise
                 time.sleep(poll_interval)
         require(body.get('done') is True and body.get('model') == self.model
@@ -228,7 +230,7 @@ class Switcher:
     def verify_pair(self, before):
         # Scanner inventories lag model warm-up by several seconds.
         import time
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + 120
         while True:
             try:
                 self.check_pair_ready(before)

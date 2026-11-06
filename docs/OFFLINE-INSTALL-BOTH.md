@@ -64,13 +64,16 @@ for h in $NODE1 $NODE2 $NODE3; do
     "$USER@$h:/tmp/detect_and_configure_cluster_networking.py"
 done
 
-# 2. Run 20-second L2 neighbor discovery in parallel (use ssh -n so background jobs don't stop)
+# 2. Run 20-second L2 neighbor discovery in parallel (track explicit PIDs)
 rm -rf /tmp/cx7-reports /tmp/cx7-plans
 mkdir -p /tmp/cx7-reports
+pids=()
 for h in $NODE1 $NODE2 $NODE3; do
   ssh -n "$USER@$h" "sudo rm -f /tmp/cx7-report.json && sudo python3 /tmp/detect_and_configure_cluster_networking.py --discover /tmp/cx7-report.json" &
+  pids+=("$!")
 done
-wait
+wait "${pids[@]}"
+echo "Discovery complete."
 
 # 3. Pull the 3 discovery reports and stage the ring3 netplan files
 for h in $NODE1 $NODE2 $NODE3; do
