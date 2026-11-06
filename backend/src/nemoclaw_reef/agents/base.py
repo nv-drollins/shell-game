@@ -295,6 +295,7 @@ class Agent:
         lines: list[str] = []
 
         lines.append("CURRENT STATE:")
+        lines.append(f"- Today's date: {datetime.now().strftime('%B %d, %Y')}")
         lines.append(f"- Location: {self.location}")
         lines.append(f"- Working on: {self.current_task or 'nothing specific'}")
         lines.append(f"- Your state: {self.state.value}")

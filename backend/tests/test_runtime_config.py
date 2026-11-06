@@ -79,3 +79,16 @@ def test_idle_chat_runs_when_autonomy_enabled(monkeypatch) -> None:
     asyncio.run(Orchestrator._inject_idle_behavior(fake))
 
     assert idle_chat.called is True
+
+
+def test_agent_user_prompt_includes_todays_date() -> None:
+    from datetime import datetime
+    from typing import Any
+    from nemoclaw_reef.agents.base import Agent
+    from nemoclaw_reef.agents.roles import ALL_ROLES
+
+    fake: Any = SimpleNamespace()
+    agent = Agent(ALL_ROLES[0], llm_client=fake, memory=fake)
+    prompt = agent._build_user_prompt({}, "", [], [])
+    expected = f"- Today's date: {datetime.now().strftime('%B %d, %Y')}"
+    assert expected in prompt
