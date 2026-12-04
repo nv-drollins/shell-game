@@ -60,6 +60,7 @@ class RosterEntry:
     sandbox: str = ""
     context_window: int = 131072
     color: str = ""
+    nodes: tuple[str, ...] = ()
 
     @property
     def uses_gateway_route(self) -> bool:
@@ -102,6 +103,8 @@ def _parse_roster(raw: list[dict[str, Any]]) -> dict[str, RosterEntry]:
         if not isinstance(item, dict):
             continue
         try:
+            raw_nodes = item.get("nodes")
+            node_tuple = tuple(str(n).strip() for n in raw_nodes if str(n).strip()) if isinstance(raw_nodes, list) else ()
             entry = RosterEntry(
                 id=str(item["id"]).strip(),
                 label=str(item.get("label") or item["id"]).strip(),
@@ -113,6 +116,7 @@ def _parse_roster(raw: list[dict[str, Any]]) -> dict[str, RosterEntry]:
                 sandbox=str(item.get("sandbox") or "").strip(),
                 context_window=int(item.get("context_window") or 131072),
                 color=str(item.get("color") or "").strip(),
+                nodes=node_tuple,
             )
         except (KeyError, ValueError, TypeError) as exc:
             logger.warning("Skipping invalid model_roster entry %r: %s", item, exc)

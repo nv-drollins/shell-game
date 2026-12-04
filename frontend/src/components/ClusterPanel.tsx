@@ -32,7 +32,9 @@ export default function ClusterPanel({ cluster, telemetry, onSelectAgent }: Prop
       {cluster.nodes.map((node) => {
         const stats = telemetry?.nodes?.[node.name];
         const color = node.color || "#76b900";
-        const models = cluster.roster.filter((m) => m.node === node.name);
+        const models = cluster.roster.filter(
+          (m) => m.node === node.name || (Array.isArray(m.nodes) && m.nodes.includes(node.name)),
+        );
         const busy = models.some((m) => (telemetry?.models?.[m.id]?.running ?? 0) > 0);
         return (
           <div

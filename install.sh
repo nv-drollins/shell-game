@@ -47,6 +47,7 @@ while [ $i -lt ${#args[@]} ]; do
     --single) MODE=single ;;
     --two-node|--2) MODE=cluster; TOPO_FORCE=2 ;;
     --three-node|--3) MODE=cluster; TOPO_FORCE=3 ;;
+    --four-node|--4) MODE=cluster; TOPO_FORCE=4 ;;
     --yes|-y) ASSUME_YES=1 ;;
     --check) CHECK_ONLY=1 ;;
     --skip-e2e) SKIP_E2E=1 ;;
@@ -84,19 +85,24 @@ ask() {  # var prompt default [secret]
 HEAD_HOST="${REEF_HEAD_HOST:-${HEAD_HOST:-}}"
 WORKER_HOST="${REEF_WORKER_HOST:-${WORKER_HOST:-}}"
 WORKER2_HOST="${REEF_WORKER2_HOST:-${WORKER2_HOST:-}}"
+WORKER3_HOST="${REEF_WORKER3_HOST:-${WORKER3_HOST:-}}"
 SAVED_WORKER2_HOST="${WORKER2_HOST:-${SAVED_WORKER2_HOST:-}}"
-[ "$TOPO_FORCE" = "3" ] && WORKER2_HOST="${WORKER2_HOST:-$SAVED_WORKER2_HOST}"
+SAVED_WORKER3_HOST="${WORKER3_HOST:-${SAVED_WORKER3_HOST:-}}"
+[ "$TOPO_FORCE" = "3" ] && { WORKER2_HOST="${WORKER2_HOST:-$SAVED_WORKER2_HOST}"; WORKER3_HOST=""; }
+[ "$TOPO_FORCE" = "4" ] && { WORKER2_HOST="${WORKER2_HOST:-$SAVED_WORKER2_HOST}"; WORKER3_HOST="${WORKER3_HOST:-$SAVED_WORKER3_HOST}"; }
 WORKER_USER="${REEF_WORKER_USER:-${WORKER_USER:-$(id -un)}}"
 HF_CACHE="${REEF_HF_CACHE:-${HF_CACHE:-$HOME/.cache/huggingface}}"
-[ "$TOPO_FORCE" = "2" ] && WORKER2_HOST=""
-if [ "$MODE" = single ]; then WORKER_HOST=""; WORKER2_HOST=""; fi
-for host in "$HEAD_HOST" "$WORKER_HOST" "$WORKER2_HOST"; do
+[ "$TOPO_FORCE" = "2" ] && { WORKER2_HOST=""; WORKER3_HOST=""; }
+if [ "$MODE" = single ]; then WORKER_HOST=""; WORKER2_HOST=""; WORKER3_HOST=""; fi
+for host in "$HEAD_HOST" "$WORKER_HOST" "$WORKER2_HOST" "$WORKER3_HOST"; do
   [[ -z "$host" || "$host" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || die "Use a hostname or IPv4 address, not shell syntax: $host"
 done
-if [ -n "$WORKER_HOST" ] && { [ "$WORKER_HOST" = "$HEAD_HOST" ] || [ "$WORKER_HOST" = "$WORKER2_HOST" ]; }; then
+if [ -n "$WORKER_HOST" ] && { [ "$WORKER_HOST" = "$HEAD_HOST" ] || [ "$WORKER_HOST" = "$WORKER2_HOST" ] || [ "$WORKER_HOST" = "$WORKER3_HOST" ]; }; then
   die "Each cluster role must use a distinct node"
 fi
-[ -n "$WORKER2_HOST" ] && [ "$WORKER2_HOST" = "$HEAD_HOST" ] && die "Each cluster role must use a distinct node"
+[ -n "$WORKER2_HOST" ] && { [ "$WORKER2_HOST" = "$HEAD_HOST" ] || [ "$WORKER2_HOST" = "$WORKER3_HOST" ]; } && die "Each cluster role must use a distinct node"
+[ -n "$WORKER3_HOST" ] && [ "$WORKER3_HOST" = "$HEAD_HOST" ] && die "Each cluster role must use a distinct node"
+[ -n "$WORKER3_HOST" ] && [ -z "$WORKER2_HOST" ] && die "A 4th Spark (REEF_WORKER3_HOST) requires a 3rd Spark (REEF_WORKER2_HOST)"
 
 step "Configuration"
 default_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
@@ -106,7 +112,11 @@ if [ "$MODE" = cluster ]; then
   [ -n "$WORKER_HOST" ] || die "a worker address is required in cluster mode (or use --single)"
   if [ "$TOPO_FORCE" != "2" ]; then
     ask WORKER2_HOST "Worker 2 (3rd Spark) address (optional — Enter for 2-Spark mode)" ""
-    [ "$TOPO_FORCE" = "3" ] && [ -z "$WORKER2_HOST" ] && die "--three-node requires a 3rd Spark address (REEF_WORKER2_HOST)"
+    { [ "$TOPO_FORCE" = "3" ] || [ "$TOPO_FORCE" = "4" ]; } && [ -z "$WORKER2_HOST" ] && die "--three-node / --four-node requires a 3rd Spark address (REEF_WORKER2_HOST)"
+    if [ -n "$WORKER2_HOST" ] && [ "$TOPO_FORCE" != "3" ]; then
+      ask WORKER3_HOST "Worker 3 (4th Spark) address (optional — Enter for 3-Spark mode)" ""
+      [ "$TOPO_FORCE" = "4" ] && [ -z "$WORKER3_HOST" ] && die "--four-node requires a 4th Spark address (REEF_WORKER3_HOST)"
+    fi
   fi
   ask WORKER_USER "SSH user on the worker(s)" "$WORKER_USER"
 fi
@@ -115,16 +125,19 @@ if [ -z "${HF_TOKEN:-}" ] && [ -z "$OFFLINE" ]; then
   ask HF_TOKEN "Hugging Face token (optional — Enter to skip; only speeds up downloads, never saved)" "" secret
 fi
 export HF_TOKEN="${HF_TOKEN:-}"
-ok "head=$HEAD_HOST  ${WORKER_HOST:+worker1=$WORKER_USER@$WORKER_HOST}  ${WORKER2_HOST:+worker2=$WORKER_USER@$WORKER2_HOST}  cache=$HF_CACHE  mode=$MODE"
+ok "head=$HEAD_HOST  ${WORKER_HOST:+worker1=$WORKER_USER@$WORKER_HOST}  ${WORKER2_HOST:+worker2=$WORKER_USER@$WORKER2_HOST}  ${WORKER3_HOST:+worker3=$WORKER_USER@$WORKER3_HOST}  cache=$HF_CACHE  mode=$MODE"
 
 WORKER="$WORKER_USER@${WORKER_HOST:-}"
 WORKER2="${WORKER2_HOST:+$WORKER_USER@$WORKER2_HOST}"
+WORKER3="${WORKER3_HOST:+$WORKER_USER@$WORKER3_HOST}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new)
 wsh() { ssh "${SSH_OPTS[@]}" "$WORKER" "$@"; }
 w2sh() { ssh "${SSH_OPTS[@]}" "$WORKER2" "$@"; }
+w3sh() { ssh "${SSH_OPTS[@]}" "$WORKER3" "$@"; }
 lsh() { bash -s; }                              # run stdin locally
 wsh_script() { ssh "${SSH_OPTS[@]}" "$WORKER" "bash -s"; }   # run stdin on worker 1
 w2sh_script() { ssh "${SSH_OPTS[@]}" "$WORKER2" "bash -s"; } # run stdin on worker 2
+w3sh_script() { ssh "${SSH_OPTS[@]}" "$WORKER3" "bash -s"; } # run stdin on worker 3
 
 # --- 1. preflight ---------------------------------------------------------------
 check_node() {  # label min_disk_gb role runner...
@@ -169,7 +182,7 @@ step "1/6  Preflight"
 ADMIN_CMDS=(); PF=0
 check_node "head ($HEAD_HOST)" 80 head lsh || PF=1
 if [ "$MODE" = cluster ]; then
-  for wtarget in "$WORKER" ${WORKER2:+"$WORKER2"}; do
+  for wtarget in "$WORKER" ${WORKER2:+"$WORKER2"} ${WORKER3:+"$WORKER3"}; do
     if ! ssh "${SSH_OPTS[@]}" "$wtarget" true 2>/dev/null; then
       bad "cannot SSH to $wtarget without a password"
       cat <<EOF
@@ -189,9 +202,13 @@ EOF
   if [ -n "$WORKER2_HOST" ]; then
     check_node "worker2 ($WORKER2_HOST)" 130 worker w2sh_script || PF=1
   fi
+  if [ -n "$WORKER3_HOST" ]; then
+    check_node "worker3 ($WORKER3_HOST)" 130 worker w3sh_script || PF=1
+  fi
   if [ "$PF" = 0 ] && [ -x "$ROOT/scripts/cluster/setup-cluster.sh" ]; then
     CLUSTER_ARGS=("$HEAD_HOST" "$WORKER_HOST")
     [ -n "$WORKER2_HOST" ] && CLUSTER_ARGS+=("$WORKER2_HOST")
+    [ -n "$WORKER3_HOST" ] && CLUSTER_ARGS+=("$WORKER3_HOST")
     if [ "$CHECK_ONLY" = 1 ]; then
       bash "$ROOT/scripts/cluster/setup-cluster.sh" --check --user "$WORKER_USER" "${CLUSTER_ARGS[@]}" || PF=1
     else
@@ -204,10 +221,11 @@ if [ "${#ADMIN_CMDS[@]}" -gt 0 ]; then admin "${ADMIN_CMDS[@]}"; fi
 ok "preflight passed"
 [ "$CHECK_ONLY" = 1 ] && { echo; ok "--check only: nothing was changed."; exit 0; }
 [ -n "$WORKER2_HOST" ] && SAVED_WORKER2_HOST="$WORKER2_HOST"
+[ -n "$WORKER3_HOST" ] && SAVED_WORKER3_HOST="$WORKER3_HOST"
 [ -n "$OFFLINE" ] && OFFLINE_BUNDLE="$OFFLINE"
 {
   printf '# Generated cluster settings (no credentials).\n'
-  for key in HEAD_HOST WORKER_HOST WORKER2_HOST SAVED_WORKER2_HOST WORKER_USER HF_CACHE OFFLINE_BUNDLE; do
+  for key in HEAD_HOST WORKER_HOST WORKER2_HOST WORKER3_HOST SAVED_WORKER2_HOST SAVED_WORKER3_HOST WORKER_USER HF_CACHE OFFLINE_BUNDLE; do
     printf '%s=%q\n' "$key" "${!key:-}"
   done
 } > "$CONF"
@@ -221,7 +239,7 @@ else
 fi
 export REEF_HF_CACHE="$HF_CACHE" REEF_VLLM_IMAGE="$VLLM_IMAGE"
 # Unload PAIR's Ollama model if resident so vLLM has full GPU memory headroom.
-for ntarget in local ${WORKER_HOST:+"$WORKER"} ${WORKER2_HOST:+"$WORKER2"}; do
+for ntarget in local ${WORKER_HOST:+"$WORKER"} ${WORKER2:+"$WORKER2"} ${WORKER3:+"$WORKER3"}; do
   if [ "$ntarget" = local ]; then
     ollama stop nemotron-mini:4b >/dev/null 2>&1 || true
   else
@@ -235,10 +253,16 @@ if [ "$MODE" = cluster ]; then
   W_OFF=""; [ -n "$OFFLINE" ] && W_OFF="REEF_OFFLINE_BUNDLE=\$HOME/.shell-game/bundle"
   printf '%s\n' "${HF_TOKEN:-}" | wsh "read -r HF_TOKEN; export HF_TOKEN REEF_HF_CACHE='$HF_CACHE' REEF_VLLM_IMAGE='$VLLM_IMAGE' $W_OFF; bash ~/.shell-game/models.sh worker" \
     | sed -u 's/^/  [worker1] /' ; [ "${PIPESTATUS[1]}" = 0 ] || die "worker1 models failed — see output above"
+  if [ -n "$WORKER3_HOST" ]; then
+    w3sh "mkdir -p ~/.shell-game" || die "cannot write to worker3 home"
+    scp -q "${SSH_OPTS[@]}" "$ROOT/scripts/cluster/models.sh" "$WORKER3:.shell-game/models.sh" || die "scp to worker3 failed"
+    printf '%s\n' "${HF_TOKEN:-}" | w3sh "read -r HF_TOKEN; export HF_TOKEN REEF_HF_CACHE='$HF_CACHE' REEF_VLLM_IMAGE='$VLLM_IMAGE' REEF_TP_MASTER='$WORKER2_HOST' $W_OFF; bash ~/.shell-game/models.sh worker3" \
+      | sed -u 's/^/  [worker3] /' ; [ "${PIPESTATUS[1]}" = 0 ] || die "worker3 models failed — see output above"
+  fi
   if [ -n "$WORKER2_HOST" ]; then
     w2sh "mkdir -p ~/.shell-game" || die "cannot write to worker2 home"
     scp -q "${SSH_OPTS[@]}" "$ROOT/scripts/cluster/models.sh" "$WORKER2:.shell-game/models.sh" || die "scp to worker2 failed"
-    printf '%s\n' "${HF_TOKEN:-}" | w2sh "read -r HF_TOKEN; export HF_TOKEN REEF_HF_CACHE='$HF_CACHE' REEF_VLLM_IMAGE='$VLLM_IMAGE' $W_OFF; bash ~/.shell-game/models.sh worker2" \
+    printf '%s\n' "${HF_TOKEN:-}" | w2sh "read -r HF_TOKEN; export HF_TOKEN REEF_HF_CACHE='$HF_CACHE' REEF_VLLM_IMAGE='$VLLM_IMAGE' REEF_TP_PEER='${WORKER3_HOST:-}' $W_OFF; bash ~/.shell-game/models.sh worker2" \
       | sed -u 's/^/  [worker2] /' ; [ "${PIPESTATUS[1]}" = 0 ] || die "worker2 models failed — see output above"
   fi
 fi
@@ -306,7 +330,14 @@ step "4/6  Configure Reef (backend/.env)"
 ENVF="$ROOT/backend/.env"
 [ -f "$ENVF" ] && cp "$ENVF" "$ENVF.bak.$(date +%s)" && ok "previous .env backed up"
 head_name="$(hostname -s)"
-if [ "$MODE" = cluster ] && [ -n "$WORKER2_HOST" ]; then
+if [ "$MODE" = cluster ] && [ -n "$WORKER3_HOST" ]; then
+  worker_name="$(wsh 'hostname -s')"
+  worker2_name="$(w2sh 'hostname -s')"
+  worker3_name="$(w3sh 'hostname -s')"
+  ROSTER='[{"id":"qwen-35b","label":"Qwen3.6 35B-A3B NVFP4","node":"'"$head_name"'","base_url":"http://127.0.0.1:8000/v1","model":"qwen3.6-35b-a3b","sandbox":"inference","color":"#76b900"},{"id":"nemotron","label":"Nemotron 3.5 Lightning 30B","node":"'"$worker_name"'","base_url":"http://'"$WORKER_HOST"':8000/v1","model":"nemotron-3.5-lightning","color":"#38bdf8"},{"id":"qwen-coder","label":"Qwen3-Coder 30B-A3B FP8","node":"'"$worker_name"'","base_url":"http://'"$WORKER_HOST"':8010/v1","model":"qwen3-coder-30b","color":"#f472b6"},{"id":"nemotron-super","label":"Nemotron 3.5 Super 120B (TP=2)","node":"'"$worker2_name"'","nodes":["'"$worker2_name"'","'"$worker3_name"'"],"base_url":"http://'"$WORKER2_HOST"':8000/v1","model":"nemotron-3.5-super","color":"#f59e0b"}]'
+  PINS='{"Clawdia":"nemotron","Shelldon":"nemotron","Coraline":"nemotron-super","Reefus":"qwen-35b","Pearl":"qwen-35b","Snips":"qwen-coder","Captain Claw":"nemotron-super"}'
+  NODES='[{"name":"'"$head_name"'","label":"Spark 1 · '"$head_name"'","ssh":"local","color":"#76b900"},{"name":"'"$worker_name"'","label":"Spark 2 · '"$worker_name"'","ssh":"'"$WORKER"'","color":"#38bdf8"},{"name":"'"$worker2_name"'","label":"Spark 3 · '"$worker2_name"'","ssh":"'"$WORKER2"'","color":"#f59e0b"},{"name":"'"$worker3_name"'","label":"Spark 4 · '"$worker3_name"'","ssh":"'"$WORKER3"'","color":"#a855f7"}]'
+elif [ "$MODE" = cluster ] && [ -n "$WORKER2_HOST" ]; then
   worker_name="$(wsh 'hostname -s')"
   worker2_name="$(w2sh 'hostname -s')"
   ROSTER='[{"id":"qwen-35b","label":"Qwen3.6 35B-A3B NVFP4","node":"'"$head_name"'","base_url":"http://127.0.0.1:8000/v1","model":"qwen3.6-35b-a3b","sandbox":"inference","color":"#76b900"},{"id":"nemotron","label":"Nemotron 3.5 Lightning 30B","node":"'"$worker_name"'","base_url":"http://'"$WORKER_HOST"':8000/v1","model":"nemotron-3.5-lightning","color":"#38bdf8"},{"id":"qwen-coder","label":"Qwen3-Coder 30B-A3B FP8","node":"'"$worker_name"'","base_url":"http://'"$WORKER_HOST"':8010/v1","model":"qwen3-coder-30b","color":"#f472b6"},{"id":"nemotron-super","label":"Nemotron 3.5 Super 120B","node":"'"$worker2_name"'","base_url":"http://'"$WORKER2_HOST"':8000/v1","model":"nemotron-3.5-super","color":"#f59e0b"}]'

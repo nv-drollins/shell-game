@@ -99,6 +99,7 @@ for a in "${PASS[@]}"; do
     --yes|-y) assume_yes=1 ;;
     --two-node|--2) topo_force=2 ;;
     --three-node|--3) topo_force=3 ;;
+    --four-node|--4) topo_force=4 ;;
   esac
 done
 
@@ -128,21 +129,27 @@ if [ "$single" = 0 ]; then
   [ -f "$DEST/.reef-cluster.conf" ] && . "$DEST/.reef-cluster.conf"
   WORKER_HOST="${REEF_WORKER_HOST:-${WORKER_HOST:-}}"
   WORKER2_HOST="${REEF_WORKER2_HOST:-${WORKER2_HOST:-}}"
-  [ "$topo_force" != "3" ] || WORKER2_HOST="${WORKER2_HOST:-${SAVED_WORKER2_HOST:-}}"
+  WORKER3_HOST="${REEF_WORKER3_HOST:-${WORKER3_HOST:-}}"
+  [ "$topo_force" = "3" ] && { WORKER2_HOST="${WORKER2_HOST:-${SAVED_WORKER2_HOST:-}}"; WORKER3_HOST=""; }
+  [ "$topo_force" = "4" ] && { WORKER2_HOST="${WORKER2_HOST:-${SAVED_WORKER2_HOST:-}}"; WORKER3_HOST="${WORKER3_HOST:-${SAVED_WORKER3_HOST:-}}"; }
   WORKER_USER="${REEF_WORKER_USER:-${WORKER_USER:-$(id -un)}}"
   HF_CACHE="${REEF_HF_CACHE:-${HF_CACHE:-\$HOME/.cache/huggingface}}"
   VLLM_IMAGE_REF="$(cat "$BUNDLE/images/vllm.ref" 2>/dev/null || echo "vllm/vllm-openai:v0.30.0")"
-  [ "$topo_force" = "2" ] && WORKER2_HOST=""
+  [ "$topo_force" = "2" ] && { WORKER2_HOST=""; WORKER3_HOST=""; }
   if [ -z "$WORKER_HOST" ] && [ "$assume_yes" = 0 ] && [ -t 0 ]; then read -rp "  Worker 1 Spark address (IP or hostname): " WORKER_HOST; fi
   [ -n "$WORKER_HOST" ] || die "a worker address is required (or use --single)"
   if [ "$topo_force" != "2" ] && [ -z "$WORKER2_HOST" ] && [ "$assume_yes" = 0 ] && [ -t 0 ] && [ -d "$BUNDLE/hf-cache/hub/models--nvidia--NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4" ]; then
     read -rp "  Worker 2 (3rd Spark) address (optional — Enter for 2-Spark mode): " WORKER2_HOST
   fi
-  [ "$topo_force" = "3" ] && [ -z "$WORKER2_HOST" ] && die "--three-node requires REEF_WORKER2_HOST"
+  { [ "$topo_force" = "3" ] || [ "$topo_force" = "4" ]; } && [ -z "$WORKER2_HOST" ] && die "--three-node / --four-node requires REEF_WORKER2_HOST"
+  if [ "$topo_force" != "2" ] && [ "$topo_force" != "3" ] && [ -n "$WORKER2_HOST" ] && [ -z "$WORKER3_HOST" ] && [ "$assume_yes" = 0 ] && [ -t 0 ] && [ -d "$BUNDLE/hf-cache/hub/models--nvidia--NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4" ]; then
+    read -rp "  Worker 3 (4th Spark) address (optional — Enter for 3-Spark mode): " WORKER3_HOST
+  fi
+  [ "$topo_force" = "4" ] && [ -z "$WORKER3_HOST" ] && die "--four-node requires REEF_WORKER3_HOST"
   if [ "$assume_yes" = 0 ] && [ -t 0 ] && [ -z "${REEF_WORKER_USER:-}" ]; then read -rp "  SSH user on the worker(s) [$WORKER_USER]: " u; WORKER_USER="${u:-$WORKER_USER}"; fi
-  export REEF_WORKER_HOST="$WORKER_HOST" REEF_WORKER2_HOST="$WORKER2_HOST" REEF_WORKER_USER="$WORKER_USER"
+  export REEF_WORKER_HOST="$WORKER_HOST" REEF_WORKER2_HOST="$WORKER2_HOST" REEF_WORKER3_HOST="$WORKER3_HOST" REEF_WORKER_USER="$WORKER_USER"
   W="$WORKER_USER@$WORKER_HOST"; SSHO=(-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new)
-  for wt in "$W" ${WORKER2_HOST:+"$WORKER_USER@$WORKER2_HOST"}; do
+  for wt in "$W" ${WORKER2_HOST:+"$WORKER_USER@$WORKER2_HOST"} ${WORKER3_HOST:+"$WORKER_USER@$WORKER3_HOST"}; do
     if ! ssh "${SSHO[@]}" "$wt" true 2>/dev/null; then
       die "cannot SSH to $wt without a password. Run on this Spark:
       [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
@@ -154,6 +161,7 @@ if [ "$single" = 0 ]; then
   [ -f "$DEST/scripts/cluster/setup-cluster.sh" ] || die "cluster fabric setup script is missing"
   CLUSTER_NODES=("${REEF_HEAD_HOST:-$(hostname)}" "$WORKER_HOST")
   [ -n "$WORKER2_HOST" ] && CLUSTER_NODES+=("$WORKER2_HOST")
+  [ -n "$WORKER3_HOST" ] && CLUSTER_NODES+=("$WORKER3_HOST")
   bash "$DEST/scripts/cluster/setup-cluster.sh" --user "$WORKER_USER" "${CLUSTER_NODES[@]}" \
     || die "cluster fabric setup/verification failed — no worker bytes staged"
   # Existence is not completeness: checksum-rsync repairs interrupted archives
@@ -199,8 +207,18 @@ PYVERIFY
     models--nvidia--NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4-DSpark \
     models--Qwen--Qwen3-Coder-30B-A3B-Instruct-FP8
   if [ -n "$WORKER2_HOST" ]; then
-    XFER2="$(fast_xfer_target "$WORKER_USER" "$WORKER2_HOST")"
-    stage_worker "$WORKER_USER@$WORKER2_HOST" "$XFER2" models--nvidia--NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
+    W2="$WORKER_USER@$WORKER2_HOST"
+    XFER2="${REEF_TRANSFER2_HOST:+$WORKER_USER@$REEF_TRANSFER2_HOST}"
+    [ -n "$XFER2" ] || XFER2="$(fast_xfer_target "$WORKER_USER" "$WORKER2_HOST")"
+    stage_worker "$W2" "$XFER2" \
+      models--nvidia--NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
+  fi
+  if [ -n "$WORKER3_HOST" ]; then
+    W3="$WORKER_USER@$WORKER3_HOST"
+    XFER3="${REEF_TRANSFER3_HOST:+$WORKER_USER@$REEF_TRANSFER3_HOST}"
+    [ -n "$XFER3" ] || XFER3="$(fast_xfer_target "$WORKER_USER" "$WORKER3_HOST")"
+    stage_worker "$W3" "$XFER3" \
+      models--nvidia--NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
   fi
 else
   say "3/4  Single-Spark mode — no worker"

@@ -222,18 +222,19 @@ cmd_up() {
 # are tracked by container name. The worker is read from .reef-cluster.conf.
 MODELS_SH="$ROOT_DIR/scripts/cluster/models.sh"
 cluster_workers() {
-  local conf="$ROOT_DIR/.reef-cluster.conf" WORKER_HOST="" WORKER2_HOST="" WORKER_USER=""
+  local conf="$ROOT_DIR/.reef-cluster.conf" WORKER_HOST="" WORKER2_HOST="" WORKER3_HOST="" WORKER_USER=""
   [[ -f "$conf" ]] || return 1
   # shellcheck source=/dev/null
   . "$conf"
   local u="${WORKER_USER:-$(id -un)}" found=0
   if [[ -n "${WORKER_HOST:-}" ]]; then printf '%s@%s\n' "$u" "$WORKER_HOST"; found=1; fi
   if [[ -n "${WORKER2_HOST:-}" ]]; then printf '%s@%s\n' "$u" "$WORKER2_HOST"; found=1; fi
+  if [[ -n "${WORKER3_HOST:-}" ]]; then printf '%s@%s\n' "$u" "$WORKER3_HOST"; found=1; fi
   (( found ))
 }
 worker_ssh() { ssh -n -o BatchMode=yes -o ConnectTimeout=6 "$@"; }
 reef_model_containers() {  # names of reef model containers on this host
-  docker ps -a --format '{{.Names}}' 2>/dev/null | grep -E '^reef-(vllm|nemotron|coder|super)$' || true
+  docker ps -a --format '{{.Names}}' 2>/dev/null | grep -E '^reef-(vllm|nemotron|coder|super|super-worker)$' || true
 }
 
 cmd_down() {
@@ -258,12 +259,12 @@ cmd_down() {
   while IFS= read -r w; do
     [[ -n "$w" ]] || continue
     local remote
-    if remote="$(worker_ssh "$w" "docker ps -a --format '{{.Names}}' | grep -E '^reef-(vllm|nemotron|coder|super)\$' || true" 2>/dev/null)"; then
+    if remote="$(worker_ssh "$w" "docker ps -a --format '{{.Names}}' | grep -E '^reef-(vllm|nemotron|coder|super|super-worker)\$' || true" 2>/dev/null)"; then
       if [[ -n "$remote" ]]; then
         found=1
         say "models (worker $w): stopping $(printf '%s ' $remote)"
         worker_ssh "$w" "bash ~/.shell-game/models.sh stop >/dev/null 2>&1 || docker rm -f $(printf '%s ' $remote) >/dev/null" || true
-        remote="$(worker_ssh "$w" "docker ps -a --format '{{.Names}}' | grep -E '^reef-(vllm|nemotron|coder|super)\$' || true" 2>/dev/null)"
+        remote="$(worker_ssh "$w" "docker ps -a --format '{{.Names}}' | grep -E '^reef-(vllm|nemotron|coder|super|super-worker)\$' || true" 2>/dev/null)"
         [[ -z "$remote" ]] && say "models (worker $w): stopped" \
           || warn "models (worker $w): still present: $(printf '%s ' $remote)"
       fi

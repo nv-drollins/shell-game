@@ -4,6 +4,7 @@ export interface RosterModel {
   id: string;
   label: string;
   node: string;
+  nodes?: string[];
   base_url: string;
   model: string;
   sandbox: string;

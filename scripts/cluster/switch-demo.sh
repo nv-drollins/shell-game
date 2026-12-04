@@ -35,7 +35,8 @@ def read_config(path):
     require(path.is_file(),
             f"{path} not found. Run on the head Spark where Shell Game is installed (or run ./install.sh first).")
     values = {}
-    allowed = {'HEAD_HOST', 'WORKER_HOST', 'WORKER2_HOST', 'SAVED_WORKER2_HOST',
+    allowed = {'HEAD_HOST', 'WORKER_HOST', 'WORKER2_HOST', 'WORKER3_HOST',
+               'SAVED_WORKER2_HOST', 'SAVED_WORKER3_HOST',
                'WORKER_USER', 'HF_CACHE', 'OFFLINE_BUNDLE'}
     for line in path.read_text().splitlines():
         if not line.strip() or line.lstrip().startswith('#'):
@@ -69,13 +70,14 @@ class Switcher:
         self.head = self.cfg.get('HEAD_HOST') or self.control
         self.worker = self.cfg.get('WORKER_HOST', '')
         self.third = self.cfg.get('WORKER2_HOST') or self.cfg.get('SAVED_WORKER2_HOST', '')
+        self.fourth = self.cfg.get('WORKER3_HOST') or self.cfg.get('SAVED_WORKER3_HOST', '')
         self.user = self.cfg.get('WORKER_USER') or run(['id', '-un'])
         require(re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*[$]?', self.user), 'Invalid SSH user')
         self.local = set(run(['hostname', '-I']).split()) | {'127.0.0.1'}
         self.resolved = {}
         self.nodes = []
         seen = set()
-        for host in [self.head, self.worker, self.third, self.control, *self.pair_nodes]:
+        for host in [self.head, self.worker, self.third, self.fourth, self.control, *self.pair_nodes]:
             if not host:
                 continue
             ips = addresses(host)
@@ -103,7 +105,7 @@ class Switcher:
             print(host, self.remote(host, ['docker', 'ps', '--format', '{{.Names}}']))
 
     def running_models(self, host):
-        owned = {'reef-vllm', 'reef-nemotron', 'reef-coder', 'reef-super'}
+        owned = {'reef-vllm', 'reef-nemotron', 'reef-coder', 'reef-super', 'reef-super-worker'}
         return owned & set(self.remote(host, ['docker', 'ps', '--format', '{{.Names}}']).splitlines())
 
     def stop_models(self, hosts):
@@ -287,10 +289,14 @@ class Switcher:
         expected = [(self.head, 8000, 'qwen3.6-35b-a3b'),
                     (self.worker, 8000, 'nemotron-3.5-lightning'),
                     (self.worker, 8010, 'qwen3-coder-30b')]
-        if topology == 3:
+        if topology in (3, 4):
             expected.append((self.third, 8000, 'nemotron-3.5-super'))
         elif self.third:
             require(not self.running_models(self.third), 'Unused third-node models still running')
+        if topology == 4:
+            require('reef-super-worker' in self.running_models(self.fourth), 'Expected reef-super-worker on fourth node')
+        elif getattr(self, 'fourth', ''):
+            require(not self.running_models(self.fourth), 'Unused fourth-node models still running')
         for host, port, model in expected:
             body = self.http(host, port, '/v1/models')
             require(model in {m.get('id') for m in body.get('data', [])},
@@ -301,9 +307,10 @@ class Switcher:
                                '--noproxy', '*', f'http://127.0.0.1:{int(os.environ.get("FRONTEND_PORT", "4454"))}/'])
 
     def to_shell_game(self, topology):
-        topology = topology or (3 if self.cfg.get('WORKER2_HOST') else 2)
+        topology = topology or (4 if self.cfg.get('WORKER3_HOST') else (3 if self.cfg.get('WORKER2_HOST') else 2))
         require(self.worker, 'Shell Game requires a configured worker')
-        require(topology != 3 or self.third, '--three-node requires WORKER2_HOST or SAVED_WORKER2_HOST')
+        require(topology not in (3, 4) or self.third, '--three-node / --four-node requires WORKER2_HOST or SAVED_WORKER2_HOST')
+        require(topology != 4 or getattr(self, 'fourth', ''), '--four-node requires WORKER3_HOST or SAVED_WORKER3_HOST')
         bundle = self.cfg.get('OFFLINE_BUNDLE', '')
         require(bundle and Path(bundle).is_dir(),
                 'Daily restart requires a saved OFFLINE_BUNDLE directory; refusing online installer/downloads')
@@ -313,14 +320,19 @@ class Switcher:
             self.block_ollama(host)
         if topology == 2 and self.third:
             self.stop_models([self.third])
+        if topology in (2, 3) and getattr(self, 'fourth', ''):
+            self.stop_models([self.fourth])
         base_env = {k: v for k, v in os.environ.items() if not k.startswith('NEMOCLAW_REEF_')}
         env = {**base_env, 'REEF_HEAD_HOST': self.head, 'REEF_WORKER_HOST': self.worker,
                'REEF_WORKER2_HOST': self.third, 'REEF_WORKER_USER': self.user,
                'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'}
+        if getattr(self, 'fourth', ''):
+            env['REEF_WORKER3_HOST'] = self.fourth
         if self.cfg.get('HF_CACHE'):
             env['REEF_HF_CACHE'] = self.cfg['HF_CACHE']
+        topo_flag = {2: '--two-node', 3: '--three-node', 4: '--four-node'}[topology]
         run(['bash', str(self.root / 'install.sh'), '--yes', '--skip-e2e',
-             '--offline', bundle, '--two-node' if topology == 2 else '--three-node'],
+             '--offline', bundle, topo_flag],
             cwd=self.root, env=env)
         self.verify_membership(before)
         self.verify_shell_game(topology)
@@ -333,6 +345,7 @@ def main(argv):
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--two-node', '--2', action='store_const', const=2, dest='topology')
     group.add_argument('--three-node', '--3', action='store_const', const=3, dest='topology')
+    group.add_argument('--four-node', '--4', action='store_const', const=4, dest='topology')
     args = parser.parse_args(argv[1:])
     require(args.mode in ('shell-game', 'reef') or args.topology is None,
             'Topology flags apply only to shell-game; PAIR membership is never changed')

@@ -411,8 +411,8 @@ def verify_existing(nodes, probe, resolved=()):
     only their shared links, not the health of the absent third node/ring.
     """
     identities = [n.get('identity') for n in nodes]
-    if len(nodes) not in (2, 3) or not all(identities) or len(set(identities)) != len(nodes):
-        raise ValueError('Roster must contain two or three distinct machine identities')
+    if len(nodes) not in (2, 3, 4) or not all(identities) or len(set(identities)) != len(nodes):
+        raise ValueError('Roster must contain two to four distinct machine identities')
     networks = defaultdict(list)
     counts = []
     seen = set()
@@ -450,10 +450,28 @@ def verify_existing(nodes, probe, resolved=()):
             raise ValueError(f'Asymmetric topology on {network}')
         pairs[tuple(sorted(members))] += 1
         shared.append(endpoints)
-    if len(nodes) == 3:
-        if counts != [4, 4, 4] or unmatched or dict(pairs) != {(0, 1): 2, (0, 2): 2, (1, 2): 2} or any(len(e) != 2 for e in shared):
+    if len(nodes) == 4:
+        adj = defaultdict(set)
+        for (a, b), c in pairs.items():
+            if c == 2:
+                adj[a].add(b)
+                adj[b].add(a)
+        visited = set()
+        cur = 0
+        while cur not in visited and len(adj[cur]) == 2:
+            visited.add(cur)
+            nxt = adj[cur] - visited
+            cur = next(iter(nxt)) if nxt else (0 if len(visited) == 4 and 0 in adj[cur] else cur)
+        if counts != [4, 4, 4, 4] or unmatched or len(pairs) != 4 or len(visited) != 4 or cur != 0 or any(len(e) != 2 for e in shared):
+            raise ValueError('Expected complete four-node ring: two shared subnets per adjacent pair, four interfaces per node')
+        topology = 'ring4'
+    elif len(nodes) == 3:
+        if counts == [4, 4, 4] and not unmatched and dict(pairs) == {(0, 1): 2, (0, 2): 2, (1, 2): 2} and all(len(e) == 2 for e in shared):
+            topology = 'ring3'
+        elif counts == [4, 4, 4] and len(shared) == 4 and len(unmatched) == 4 and all(len(e) == 2 for e in shared):
+            topology = 'existing-subset'
+        else:
             raise ValueError('Expected complete three-node ring: two shared subnets per pair, four interfaces per node')
-        topology = 'ring3'
     else:
         if not shared:
             raise ValueError('No shared fabric peer links between the requested nodes')
@@ -888,8 +906,8 @@ def cluster_main(argv):
     parser.add_argument('--user', default=os.environ.get('REEF_WORKER_USER', os.environ.get('WORKER_USER', os.environ.get('USER', 'nvidia'))))
     parser.add_argument('nodes', nargs='+')
     args = parser.parse_args(argv)
-    if not 2 <= len(args.nodes) <= 3:
-        parser.error('provide exactly two or three distinct nodes')
+    if not 2 <= len(args.nodes) <= 4:
+        parser.error('provide two to four distinct nodes')
     if args.stage and (not args.reports or not args.topology):
         parser.error('--stage requires --reports and an explicit physical --topology')
     if not args.stage and (args.reports or args.topology):

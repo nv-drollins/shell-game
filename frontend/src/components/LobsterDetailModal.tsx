@@ -173,7 +173,9 @@ export default function LobsterDetailModal({
                 <div className="grid gap-1.5">
                   {cluster.roster.map((m) => {
                     const active = currentModelId === m.id;
-                    const node = cluster.nodes.find((n) => n.name === m.node);
+                    const nodeLabels = Array.isArray(m.nodes) && m.nodes.length > 1
+                      ? m.nodes.map((nn) => cluster.nodes.find((n) => n.name === nn)?.label || nn).join(" + ")
+                      : cluster.nodes.find((n) => n.name === m.node)?.label || m.node;
                     return (
                       <button
                         key={m.id}
@@ -201,7 +203,7 @@ export default function LobsterDetailModal({
                           <span className="truncate text-[12px] font-medium text-white/90">{m.label}</span>
                         </span>
                         <span className="shrink-0 font-mono text-[10px] text-white/50">
-                          {node?.label || m.node}
+                          {nodeLabels}
                           {active ? " ✓" : ""}
                         </span>
                       </button>
