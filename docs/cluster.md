@@ -1,35 +1,43 @@
-# Two-Spark cluster mode
+# Multi-Spark cluster mode (2, 3, or 4 DGX Sparks)
 
-Every reef agent can be pinned to its own model, served on either DGX Spark.
-The pin covers the agent's reef chat **and** its Hermes turns inside the
-NemoClaw sandbox. The sandboxes still run on the head node; only inference
+Every reef agent can be pinned to its own model, served on any DGX Spark in the
+cluster. The pin covers the agent's reef chat **and** its Hermes turns inside
+the NemoClaw sandbox. The sandboxes still run on the head node; only inference
 goes across the network.
 
 ```text
-Spark 1 (head)                                 Spark 2 (worker)
+Spark 1 (head)                                 Spark 2 (worker 1)
   reef backend :8001 / UI :4454                  reef-nemotron  :8000  Nemotron 3.5 Lightning 30B NVFP4 (+DSpark spec-decode)
   4 NemoClaw Hermes sandboxes ─ scoped egress ─► reef-coder     :8010  Qwen3-Coder 30B-A3B FP8
   reef-vllm :8000 Qwen3.6 35B-A3B NVFP4 ◄── inference.local (gateway route)
+
+Spark 3 (worker 2, 3/4-Spark mode)             Spark 4 (worker 3, 4-Spark TP=2 mode)
+  reef-super :8000                               reef-super-worker (headless)
+  Nemotron 3.5 Super 120B NVFP4 (+MTP)   ◄─RoCE─► Nemotron 3.5 Super 120B NVFP4 (+MTP)
+  (TP=1 on 3 Sparks, or TP=2 Rank 0)             (TP=2 Rank 1 over 200 GbE CX7)
 ```
 
-Default roster: researcher, analyst and critic → Nemotron (Spark 2). Coder →
-Qwen3-Coder (Spark 2). Planner, writer and lead → Qwen3.6 (Spark 1).
+Default roster:
+- **2-Spark mode (`--two-node`):** Clawdia, Shelldon & Coraline → Nemotron Lightning (Spark 2). Snips → Qwen3-Coder (Spark 2). Reefus, Pearl & Captain Claw → Qwen3.6 35B (Spark 1).
+- **3-Spark mode (`--three-node`):** Moves **Captain Claw** (lead) and **Coraline** (critic) onto **Nemotron 3.5 Super 120B** (`TP=1`) on Spark 3.
+- **4-Spark mode (`--four-node`):** Spans **Nemotron 3.5 Super 120B (`TP=2`)** across **Spark 3 (Rank 0 API head)** and **Spark 4 (Rank 1 headless worker)** over their direct 200 GbE ConnectX-7 RoCEv2 link (`~41.5 GB` weights per node), with the model card and pinned agents (`Captain Claw` & `Coraline`) displayed on both Spark 3 and Spark 4 in the live cluster panel.
 
 ## Bring-up
 
 Use the installer from the repo root; it does all of this (see README):
 
 ```bash
-./install.sh            # asks for the worker address; no sudo, no hardcoded IPs
+./install.sh            # asks for the worker address(es); no sudo, no hardcoded IPs
 ```
 
-Under the hood: `scripts/cluster/models.sh worker` runs on the worker over SSH
-(Nemotron :8000, then Qwen3-Coder :8010), `scripts/cluster/models.sh head` runs
-on the head (Qwen3.6 :8000), `backend/.env` is generated with the roster, pins
-and nodes, and `./reef up` creates the sandboxes and starts the app.
+Under the hood:
+1. `scripts/cluster/models.sh worker` runs on Spark 2 over SSH (Nemotron :8000, then Qwen3-Coder :8010).
+2. In 4-Spark mode, `scripts/cluster/models.sh worker3` starts `reef-super-worker` (`--tensor-parallel-size 2 --nnodes 2 --node-rank 1 --headless`) on Spark 4, auto-detecting the 200 GbE CX7 RoCEv2 link (`enp1s0f*` / `rocep1s0f*`) shared with Spark 3.
+3. In 3- or 4-Spark mode, `scripts/cluster/models.sh worker2` starts `reef-super` on Spark 3 (:8000, `TP=1` or `TP=2 --node-rank 0`).
+4. `scripts/cluster/models.sh head` runs on Spark 1 (Qwen3.6 :8000).
+5. `backend/.env` is generated with the roster, pins, and nodes (including `"nodes":["<spark3>","<spark4>"]` for multi-node spanned models), and `./reef up` creates the sandboxes and starts the app.
 
-All three model containers use `--restart unless-stopped` and run offline
-after the first download.
+All model containers use `--restart unless-stopped` and run offline after the first download.
 
 ## How it works
 

@@ -123,33 +123,30 @@ Before the show, start the listener once:
 Either way the request never gets through; the listener just makes the denial
 message the clearest one.
 
-## 4. Adding another Spark (e.g. a third node)
+## 4. Adding a 3rd or 4th Spark
 
-It's configuration, not code. Nothing in Reef hard-codes node names or
-counts.
+3-Spark and 4-Spark topologies are built directly into `./install.sh` (`--three-node` and `--four-node`) and `scripts/cluster/models.sh` (`worker2` and `worker3`).
 
+- **3-Spark mode (`REEF_WORKER2_HOST=<ip3> ./install.sh --three-node`):** runs `Nemotron 3.5 Super 120B NVFP4` (`TP=1`) on Spark 3 (`:8000`) and pins **Captain Claw** and **Coraline** to it.
+- **4-Spark mode (`REEF_WORKER2_HOST=<ip3> REEF_WORKER3_HOST=<ip4> ./install.sh --four-node`):** spans `Nemotron 3.5 Super 120B NVFP4` (`TP=2`) across Spark 3 (`reef-super`, Rank 0 API server on `:8000`) and Spark 4 (`reef-super-worker`, Rank 1 headless worker) over their 200 GbE ConnectX-7 RoCEv2 link, adding `"nodes":["<spark3>","<spark4>"]` to the roster entry so the model and its pinned agents appear under both Spark 3 and Spark 4 in the UI.
+
+If you want to add a custom model or node manually in `backend/.env`:
 1. **Prep the node** (same prereqs as the worker): Docker + NVIDIA Container
    Toolkit, and key-based SSH from the head node
-   (used only for telemetry). NemoClaw is **not** needed on model-only nodes.
+   (used for telemetry). NemoClaw is **not** needed on model-only nodes.
 2. **Serve a model:** copy a recipe from `scripts/cluster/models.sh` (model
    name, port, `--served-model-name`, `--gpu-memory-utilization`). Launch
    models one at a time.
 3. **Tell Reef about it** in `backend/.env`:
    - add a roster entry to `NEMOCLAW_REEF_MODEL_ROSTER`, e.g.
-     `{"id":"super","label":"Nemotron 3 Super","node":"spark-xxxx","base_url":"http://<ip>:8000/v1","model":"<served-name>","color":"#f59e0b"}`
-   - add the node to `NEMOCLAW_REEF_CLUSTER_NODES`, e.g.
-     `{"name":"spark-xxxx","label":"Spark 3 · spark-xxxx","ssh":"nvidia@<ip>","color":"#f59e0b"}`
+     `{"id":"nemotron-super","label":"Nemotron 3.5 Super 120B (TP=2)","node":"spark-862e","nodes":["spark-862e","spark-ce66"],"base_url":"http://<ip3>:8000/v1","model":"nemotron-3.5-super","color":"#f59e0b"}`
+   - add the node(s) to `NEMOCLAW_REEF_CLUSTER_NODES`, e.g.
+     `{"name":"spark-862e","label":"Spark 3 · spark-862e","ssh":"nvidia@<ip3>","color":"#f59e0b"}`
    - optionally pin agents to it in `NEMOCLAW_REEF_AGENT_MODELS`
-4. `./reef down && ./reef up`. The new node card appears (the panel wraps to
-   two columns past two nodes). On each agent's first turn, the sandbox gets
+4. `./reef down && ./reef up`. The new node cards appear (the panel wraps to
+   a 2×2 grid for 3 or 4 nodes). On each agent's first turn, the sandbox gets
    its scoped egress rule for the new host and the agent's Hermes profile gets
    a `providers.reef-<id>` entry pointing at it — both automatic.
-
-**What a third Spark buys you:** headroom (the worker is at ~98/122 GB), or a
-bigger model. A third GB10 could host e.g. a larger Nemotron for the lead or
-writer. The sandboxes themselves stay on the head node. Spreading *sandboxes*
-across nodes would need NemoClaw/OpenShell on each node and a backend change,
-so that's a project, not a config edit.
 
 ## 5. How an agent's turn actually runs (Hermes specifics)
 

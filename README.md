@@ -1,6 +1,6 @@
 # 🐚 Shell Game
 
-**NemoClaw Reef on a two- or three-DGX-Spark cluster, with every agent running
+**NemoClaw Reef on a 2-, 3-, or 4-DGX-Spark cluster, with every agent running
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) inside its
 sandbox.** A browser-based "reef" of AI agents that work in real, isolated
 **NVIDIA NemoClaw / OpenShell sandboxes**. Each agent is a Hermes profile
@@ -9,9 +9,10 @@ telemetry. Agents write and run real code, network egress is deny-by-default
 with human approval, and sandboxes provably can't see each other.
 
 Built on [NemoClaw Reef](#credits) (Caleb Kim, originally *Office Agents*) and
-extended with cluster mode, per-agent model routing, the Hermes runtime,
-reliability fixes for local models, a one-command installer, and a rehearsed
-booth demo script.
+extended with 2/3/4-Spark cluster modes (including `TP=2` distributed
+`Nemotron 3.5 Super 120B` spanned across Sparks 3 & 4 over 200 GbE RoCEv2),
+per-agent model routing, the Hermes runtime, reliability fixes for local
+models, a one-command installer, and a rehearsed booth demo script.
 
 > **Shell Game vs [Claw & Order](https://github.com/nv-drollins/claw-and-order):**
 > same reef, same cluster, same demo beats — but the agent inside each sandbox
@@ -20,27 +21,27 @@ booth demo script.
 > profile inside the sandbox. See [What changed vs Claw & Order](#what-changed-vs-claw--order).
 
 ```text
- Spark 1 (head)                         Spark 2 (worker 1)                     Spark 3 (worker 2, optional)
- ┌─────────────────────────────────┐    ┌────────────────────────────────┐    ┌────────────────────────────────┐
- │ Reef UI :4454  ◄── browsers     │    │ reef-nemotron :8000            │    │ reef-super :8000               │
- │ Reef backend :8001              │    │   Nemotron 3.5 Lightning 30B   │    │   Nemotron 3.5 Super 120B      │
- │ 4 NemoClaw Hermes sandboxes ────┼───►│   + DSpark speculative decode  ├───►│   NVFP4 + native MTP           │
- │   │ one Hermes profile / agent  │    │ reef-coder :8010               │    └────────────────────────────────┘
- │   │ scoped egress per model     │    │   Qwen3-Coder 30B-A3B FP8      │
- │   ▼                             │    └────────────────────────────────┘
- │ reef-vllm :8000 Qwen3.6 35B     │
- └─────────────────────────────────┘
+ Spark 1 (head)                    Spark 2 (worker 1)               Spark 3 (worker 2)               Spark 4 (worker 3, 4-Spark mode)
+ ┌────────────────────────────┐    ┌───────────────────────────┐    ┌───────────────────────────┐    ┌───────────────────────────────┐
+ │ Reef UI :4454  ◄─ browsers │    │ reef-nemotron :8000       │    │ reef-super :8000          │    │ reef-super-worker (headless)  │
+ │ Reef backend :8001         │    │   Nemotron 3.5 Lightning  │    │   Nemotron 3.5 Super 120B │◄──►│   Nemotron 3.5 Super 120B     │
+ │ 4 NemoClaw Hermes sandboxes┼───►│   30B + DSpark spec-decode├───►│   NVFP4 + MTP (TP=2 R0)   │CX7 │   NVFP4 + MTP (TP=2 R1)       │
+ │   │ 1 Hermes profile/agent │    │ reef-coder :8010          │    └───────────────────────────┘RoCE└───────────────────────────────┘
+ │   │ scoped egress / model  │    │   Qwen3-Coder 30B-A3B FP8 │
+ │   ▼                        │    └───────────────────────────┘
+ │ reef-vllm :8000 Qwen3.6 35B│
+ └────────────────────────────┘
 ```
 
-| Agent | Role | Model (2-Spark) | Model (3-Spark) |
-|---|---|---|---|
-| Clawdia | researcher | Nemotron 3.5 Lightning (Spark 2) | Nemotron 3.5 Lightning (Spark 2) |
-| Shelldon | analyst | Nemotron 3.5 Lightning (Spark 2) | Nemotron 3.5 Lightning (Spark 2) |
-| Coraline | critic / fact-checker | Nemotron 3.5 Lightning (Spark 2) | **Nemotron 3.5 Super 120B (Spark 3)** |
-| Snips | coder | Qwen3-Coder 30B (Spark 2) | Qwen3-Coder 30B (Spark 2) |
-| Reefus | planner | Qwen3.6 35B (Spark 1) | Qwen3.6 35B (Spark 1) |
-| Pearl | writer | Qwen3.6 35B (Spark 1) | Qwen3.6 35B (Spark 1) |
-| Captain Claw | lead | Qwen3.6 35B (Spark 1) | **Nemotron 3.5 Super 120B (Spark 3)** |
+| Agent | Role | Model (2-Spark) | Model (3-Spark) | Model (4-Spark, TP=2) |
+|---|---|---|---|---|
+| Clawdia | researcher | Nemotron 3.5 Lightning (Spark 2) | Nemotron 3.5 Lightning (Spark 2) | Nemotron 3.5 Lightning (Spark 2) |
+| Shelldon | analyst | Nemotron 3.5 Lightning (Spark 2) | Nemotron 3.5 Lightning (Spark 2) | Nemotron 3.5 Lightning (Spark 2) |
+| Coraline | critic / fact-checker | Nemotron 3.5 Lightning (Spark 2) | **Nemotron 3.5 Super 120B (Spark 3)** | **Nemotron 3.5 Super 120B (`TP=2` across Sparks 3 & 4)** |
+| Snips | coder | Qwen3-Coder 30B (Spark 2) | Qwen3-Coder 30B (Spark 2) | Qwen3-Coder 30B (Spark 2) |
+| Reefus | planner | Qwen3.6 35B (Spark 1) | Qwen3.6 35B (Spark 1) | Qwen3.6 35B (Spark 1) |
+| Pearl | writer | Qwen3.6 35B (Spark 1) | Qwen3.6 35B (Spark 1) | Qwen3.6 35B (Spark 1) |
+| Captain Claw | lead / supervisor | Qwen3.6 35B (Spark 1) | **Nemotron 3.5 Super 120B (Spark 3)** | **Nemotron 3.5 Super 120B (`TP=2` across Sparks 3 & 4)** |
 
 You can reassign any agent's model live from the UI; the next turn uses it.
 
@@ -64,7 +65,7 @@ You can reassign any agent's model live from the UI; the next turn uses it.
 them once per machine, before the first install. The installer only *checks*
 them and prints the exact command if something is missing.
 
-On **both** Sparks:
+On **all** Sparks in the cluster (2, 3, or 4 nodes):
 
 ```bash
 # 1. Docker usable without sudo
@@ -77,32 +78,30 @@ sudo systemctl restart docker
 docker run --rm --gpus all ubuntu nvidia-smi -L    # must list the GB10
 
 # 3. Tools that stock DGX OS already has (install only if missing)
-sudo apt-get install -y curl git python3-venv binutils
+sudo apt-get install -y curl git python3-venv python3-yaml binutils zstd jq
 ```
 
-**The 200 GbE cluster link** (the two ConnectX ports between the Sparks).
-Cable them directly, then give each node static addresses on both link
-subnets — e.g. `/etc/netplan/40-cx7.yaml`:
+**The 200 GbE ConnectX-7 cluster fabric** (direct cable for 2 Sparks, or a
+3- or 4-node QSFP ring where **Port 0** of each Spark connects to **Port 1**
+of the next Spark around the loop):
 
-```yaml
-# head = .10, worker = .11 (mirror this file on the worker with .11)
-network:
-  version: 2
-  ethernets:
-    enp1s0f0np0: { addresses: [192.168.100.10/24], mtu: 9000 }
-    enp1s0f1np1: { addresses: [192.168.101.10/24], mtu: 9000 }
-```
+- **3- or 4-Spark ring (recommended):** follow the [Connect Multiple DGX Sparks](https://build.nvidia.com/spark/connect-multiple-sparks)
+  playbook using `setup-cluster.sh` from `eugr/spark-vllm-docker` on the head Spark:
+  ```bash
+  git clone https://github.com/eugr/spark-vllm-docker.git ~/spark-vllm-docker
+  cd ~/spark-vllm-docker
+  # List nodes in cable order (Port 0 -> next node's Port 1):
+  ./setup-cluster.sh --topology ring --yes <IP1> <IP2> <IP3> [<IP4>]
+  ```
+  This configures `10.20.0.0/24 .. 10.20.7.0/24` across both CX7 twin rails with
+  `MTU 9000` and sets up mutual passwordless SSH across all nodes.
+- **2-Spark direct link:** either run `./setup-cluster.sh --topology direct --yes <IP1> <IP2>`
+  or give each node static addresses on both link subnets in `/etc/netplan/40-cx7.yaml`.
+
+Verify the fabric from `~/shell-game` on the head Spark (read-only check):
 
 ```bash
-sudo chmod 600 /etc/netplan/40-cx7.yaml && sudo netplan apply
-ping -c2 192.168.100.11        # from the head
-```
-
-Then, **as a normal user on the head**, discover the other Spark(s) and set up
-key-based SSH (no sudo):
-
-```bash
-bash scripts/cluster/discover-sparks.sh
+bash scripts/cluster/setup-cluster.sh --check <IP1> <IP2> [<IP3>] [<IP4>]
 ```
 
 That's the whole admin prerequisite list. Everything after it is `./install.sh`.
@@ -110,11 +109,12 @@ That's the whole admin prerequisite list. Everything after it is `./install.sh`.
 ## Prerequisites
 
 **Hardware / OS**
-- **2 × NVIDIA DGX Spark (GB10)** on the same network (clustered) and able to
-  reach each other on TCP **8000** and **8010**. One can run everything
-  alone, with fewer models: see `--single`.
+- **2, 3, or 4 × NVIDIA DGX Spark (GB10)** on the same management LAN and
+  cabled over 200 GbE ConnectX-7 (able to reach each other on TCP **8000**,
+  **8010**, and—between Sparks 3 & 4 in 4-node `TP=2` mode—**29501** + RoCEv2).
+  One Spark can also run everything alone with fewer models (`--single`).
 - Ubuntu 24.04 (DGX OS), aarch64, **~80 GB free disk** on the head and
-  **~130 GB** on the worker.
+  **~130 GB** on each worker.
 
 **Already installed and configured on both nodes** (see
 [One-time cluster setup](#one-time-cluster-setup-admin-needs-sudo)):
@@ -148,34 +148,46 @@ cd shell-game
 ```
 
 It asks for:
-1. **This Spark's address**: how the worker and your browser reach the head
+1. **This Spark's address**: how workers and your browser reach the head
    (auto-detected; press Enter).
-2. **The worker Spark's address and SSH user.**
+2. **Worker 1 (2nd Spark), optional Worker 2 (3rd Spark), and optional Worker 3 (4th Spark) addresses and SSH user.**
 3. **Model cache directory** (default `~/.cache/huggingface`, same path on
-   both nodes).
+   all nodes).
 4. **Hugging Face token** (optional; press Enter to skip).
 
 Answers (never the token) are saved to `.reef-cluster.conf`, so re-runs don't
-ask again. Unattended install:
+ask again. Unattended install (2, 3, or 4 Sparks):
 
 ```bash
-REEF_WORKER_HOST=10.0.0.12 REEF_WORKER_USER=nvidia HF_TOKEN=hf_xxx ./install.sh --yes
+# 4-Spark mode (Nemotron 3.5 Super 120B TP=2 spanned across Sparks 3 & 4):
+REEF_HEAD_HOST=192.168.1.159 \
+REEF_WORKER_HOST=192.168.1.188 \
+REEF_WORKER2_HOST=192.168.1.124 \
+REEF_WORKER3_HOST=192.168.1.149 \
+REEF_WORKER_USER=nvidia ./install.sh --four-node --yes
+
+# 3-Spark mode (Nemotron 3.5 Super 120B TP=1 on Spark 3):
+REEF_HEAD_HOST=192.168.1.159 REEF_WORKER_HOST=192.168.1.188 REEF_WORKER2_HOST=192.168.1.124 ./install.sh --three-node --yes
+
+# 2-Spark mode:
+REEF_HEAD_HOST=192.168.1.159 REEF_WORKER_HOST=192.168.1.188 ./install.sh --two-node --yes
 ```
 
 **What it does** (every step is idempotent; safe to re-run after any failure):
 
 | Step | Action | First-run time |
 |---|---|---|
-| 1 | Preflight both nodes: Docker, GPU, disk, tools, SSH | seconds |
-| 2 | Pull the pinned vLLM image (`vllm/vllm-openai:v0.30.0`), download ~75 GB of weights, and start the models **one at a time**. Worker: Nemotron (:8000) then Qwen3-Coder (:8010). Head: Qwen3.6 35B (:8000). Containers auto-restart on reboot and run **offline** (`HF_HUB_OFFLINE=1`) after download. | 30–60 min (downloads) |
+| 1 | Preflight all configured nodes: Docker, GPU, disk, tools, SSH, and 200 GbE CX7 fabric (`direct2`, `ring3`, or `ring4`) | seconds |
+| 2 | Pull the pinned vLLM image (`vllm/vllm-openai:v0.30.0`), download weights (~145 GB total across the cluster), and start the models. **Spark 2:** Nemotron 3.5 Lightning (:8000) + Qwen3-Coder (:8010). **Spark 3 & 4 (optional):** Nemotron 3.5 Super 120B (:8000 on Spark 3; spanned `TP=2` over CX7 RoCEv2 with `reef-super-worker` on Spark 4 when 4 nodes are used). **Spark 1 (head):** Qwen3.6 35B (:8000). Containers auto-restart on reboot and run **offline** (`HF_HUB_OFFLINE=1`) after download. | 30–60 min (downloads) |
 | 3 | Install host CLIs in user space: Node 22 (nvm), **NemoClaw pinned to v0.0.124**, OpenShell | 3–5 min |
-| 4 | Generate `backend/.env`: model roster, per-agent model pins, cluster nodes | seconds |
+| 4 | Generate `backend/.env`: model roster, per-agent model pins, cluster nodes (including multi-node `nodes` span for `TP=2` models) | seconds |
 | 5 | Create the 4 **Hermes** sandboxes (`shell-clawdia/-captain/-pearl/-snips`), then start the backend and UI (`./reef up`) | 4–6 min |
 | 6 | Run the end-to-end smoke test (real Hermes agents running real code in a real sandbox) | ~2 min |
 
 When it finishes, open **`http://<head-address>:4454`**.
 
 Flags: `--check` (preflight only) · `--single` (one Spark, Qwen3.6 only) ·
+`--two-node` (`--2`) · `--three-node` (`--3`) · `--four-node` (`--4`) ·
 `--yes` (no prompts) · `--skip-e2e`. The full log goes to `.install.log`.
 
 > **Why NemoClaw is pinned to v0.0.124:** it ships the Hermes Agent 0.20.6
@@ -211,16 +223,17 @@ offline: **[docs/offline-bundle.md](docs/offline-bundle.md)**.
 ## Everyday operation
 
 ```bash
-./reef status                         # UI, backend, model, sandboxes
+./reef status                         # UI, backend, model, sandboxes, and remote worker containers
 ./reef up | ./reef down               # app tiers (models keep running)
-./reef down --all                     # also stops the model containers on all Sparks
+./reef down --all                     # also stops the model containers on all Sparks (1..4)
 ./reef switch status                  # show PAIR vs Shell Game state across all Sparks
 ./reef switch pair                    # switch cluster to PAIR demo (:8800, preserves membership)
-./reef switch shell-game --three-node # switch cluster to 3-Spark Shell Game (:4454)
+./reef switch shell-game --four-node  # switch cluster to 4-Spark Shell Game (:4454, Super 120B TP=2)
+./reef switch shell-game --three-node # switch cluster to 3-Spark Shell Game (:4454, Super 120B TP=1)
 ./reef switch shell-game --two-node   # switch cluster to 2-Spark Shell Game (:4454)
 ./install.sh                          # start everything again after down --all (skips done steps)
 scripts/cluster/models.sh status      # head models
-ssh <worker> bash ~/.shell-game/models.sh status   # worker models
+ssh <worker> bash ~/.shell-game/models.sh status   # worker models (reef-nemotron, reef-coder, reef-super, reef-super-worker)
 ```
 
 - After a reboot the models come back by themselves. Run `./reef up` to start
@@ -228,7 +241,7 @@ ssh <worker> bash ~/.shell-game/models.sh status   # worker models
 - Between visitors: **Reset** (header) or **Reset Booth** (sandbox dock). See
   the demo script.
 - Logs: `/tmp/shell-game-{backend,frontend}.log`,
-  `docker logs reef-vllm|reef-nemotron|reef-coder`.
+  `docker logs reef-vllm|reef-nemotron|reef-coder|reef-super|reef-super-worker`.
 - Inside a sandbox, an agent's own history is Hermes':
   `openshell sandbox exec --name shell-snips --no-tty -- hermes -p <profile> sessions list`.
 
@@ -239,22 +252,22 @@ bundle. All site addresses live in gitignored config files generated at install
 time (`~/shell-game/.reef-cluster.conf` + `~/shell-game/backend/.env` for Shell
 Game, and `/etc/pairdemo/nodes.json` for the PAIR demo).
 
-When your 3 Sparks get new venue IPs `<IP1>` (head/control), `<IP2>` (worker 1),
-and `<IP3>` (worker 2 / PAIR joiner):
+When your Sparks get new venue IPs `<IP1>` (head/control), `<IP2>` (worker 1),
+optional `<IP3>` (worker 2), and optional `<IP4>` (worker 3):
 
 ### Case A: Machines are already installed and just got new venue IPs
 
 1. **Update Shell Game (run on `<IP1>`, the head Spark):**
    ```bash
    cd ~/shell-game
-   REEF_HEAD_HOST=<IP1> REEF_WORKER_HOST=<IP2> REEF_WORKER2_HOST=<IP3> ./install.sh --yes --skip-e2e
+   REEF_HEAD_HOST=<IP1> REEF_WORKER_HOST=<IP2> REEF_WORKER2_HOST=<IP3> REEF_WORKER3_HOST=<IP4> ./install.sh --four-node --yes --skip-e2e
    ```
-   *(For 2-Spark mode, omit `REEF_WORKER2_HOST=<IP3>` and pass `--two-node`.)*
+   *(For 3-Spark mode, omit `REEF_WORKER3_HOST` and pass `--three-node`; for 2-Spark mode, omit both `REEF_WORKER2_HOST` and `REEF_WORKER3_HOST` and pass `--two-node`.)*
    If the models are already running, this finishes in ~30 seconds: it rewrites
    `.reef-cluster.conf` and `backend/.env`, adds the scoped sandbox egress
    rules for the new worker IPs, and restarts the backend/UI.
 
-2. **Update PAIR Demo (if co-installed on the same 3 Sparks):**
+2. **Update PAIR Demo (if co-installed on the Sparks):**
    ```bash
    for h in <IP1> <IP2> <IP3>; do
      ssh nvidia@$h "cd /media/nvidia/<USB>/spark-pair-bundle && bash INSTALL-ONSITE.sh --nodes <IP1>,<IP2>,<IP3>"
@@ -267,11 +280,11 @@ Plug the USB drive into `<IP1>` (the head Spark) and run:
 
 ```bash
 cd /media/$USER/<USB>/shell-game-offline
-REEF_HEAD_HOST=<IP1> REEF_WORKER_HOST=<IP2> REEF_WORKER2_HOST=<IP3> bash install-offline.sh --yes
+REEF_HEAD_HOST=<IP1> REEF_WORKER_HOST=<IP2> REEF_WORKER2_HOST=<IP3> REEF_WORKER3_HOST=<IP4> bash install-offline.sh --four-node --yes
 ```
 
 *(Or run `bash install-offline.sh` without environment variables and it will
-prompt interactively for `<IP1>`, `<IP2>`, and `<IP3>`.)*
+prompt interactively for `<IP1>`, `<IP2>`, `<IP3>`, and `<IP4>`.)*
 
 Once either Case A or Case B has run on `<IP1>`, `./reef switch pair` and
 `./reef switch shell-game` read `.reef-cluster.conf` and `/etc/pairdemo/nodes.json`
